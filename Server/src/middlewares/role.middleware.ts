@@ -2,12 +2,14 @@ import { Request, Response, NextFunction, RequestHandler } from "express";
 import "../types/express";
 import { Role } from "../types/auth";
 import { canExecuteCommand } from "../utils/commandPolicy";
+import { logger } from "../utils/logger";
 
 /** 403 unless the authenticated user's role is one of `roles`. Must run after authMiddleware. */
 export const requireRole = (...roles: Role[]): RequestHandler => {
   return (request: Request, response: Response, next: NextFunction): void => {
     const role = request.user?.role;
     if (!role || !roles.includes(role)) {
+      logger.authRejected(request, 403, `role '${role ?? "none"}' not in [${roles.join(", ")}]`);
       response.status(403).json({ error: "Forbidden: insufficient role" });
       return;
     }
@@ -30,6 +32,7 @@ export const requireCommandPermission = (request: Request, response: Response, n
   const role = request.user?.role;
   const command: string = request.body.command;
   if (!role || !canExecuteCommand(role, command)) {
+    logger.authRejected(request, 403, `command not permitted for role '${role ?? "none"}'`);
     response.status(403).json({ error: "Forbidden: command not permitted for your role" });
     return;
   }
