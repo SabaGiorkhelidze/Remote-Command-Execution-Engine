@@ -7,6 +7,17 @@ export interface SSHInput {
   command: string;
 }
 
+/** o = (stdout, stderr, exitCode) plus measurements. success <=> exitCode === 0. */
+export type ExecutionResult = {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  durationMs: number;
+  truncated: boolean;
+  /** Set when the command could not run to completion (connection error, ...). */
+  error?: string;
+};
+
 /** One row of Command_Execution_LOGS, as written by saveHistory. */
 export type ExecutionRecord = {
   userId: number;

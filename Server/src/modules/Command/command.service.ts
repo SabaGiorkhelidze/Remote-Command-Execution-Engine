@@ -1,76 +1,83 @@
 import { promises as fs } from 'fs';
-import { Client, ConnectConfig } from 'ssh2';
+import { performance } from 'perf_hooks';
 import { IHistoryService } from '../../Interfaces/IHistoryService';
 import { ICommandService } from '../../Interfaces/ICommandService';
-import { IServerService } from '../../Interfaces/IServerService';
+import { ExecutionTarget, IServerService } from '../../Interfaces/IServerService';
+import { ISshExecutor, SshRunOptions } from '../../Interfaces/ISshExecutor';
 import { AuthUser } from '../../types/auth';
+import { ExecutionResult } from '../../types/types';
+import { SshConnectionError } from '../../utils/errors';
+
+const KEY_LOAD_ERROR = 'SSH key could not be loaded';
+
+function describeFailure(error: unknown): string {
+  if (error instanceof SshConnectionError) return `SSH connection error: ${error.message}`;
+  return error instanceof Error ? error.message : String(error);
+}
 
 export class CommandService implements ICommandService {
-  constructor(private historyService: IHistoryService, private serverService: IServerService) {}
+  constructor(
+    private historyService: IHistoryService,
+    private serverService: IServerService,
+    private sshExecutor: ISshExecutor,
+    private runOptions: SshRunOptions = {}
+  ) {}
 
-  async executeRemoteCommand(user: AuthUser, serverId: number, command: string): Promise<string> {
-    // Throws NotFoundError for unknown / inactive servers.
+  async executeRemoteCommand(user: AuthUser, serverId: number, command: string): Promise<ExecutionResult> {
+    // Unknown / inactive server -> NotFoundError (404). No log row: serverId has no FK target.
     const target = await this.serverService.getExecutionTarget(serverId);
 
-    // The key is read per request; the error never mentions the key path.
+    const { startedAt, result } = await this.attempt(target, command);
+
+    const success = result.exitCode === 0;
+    await this.historyService.saveHistory({
+      userId: user.userId,
+      serverId: target.id,
+      command,
+      // I3: stdout on success, stderr or error text on failure.
+      output: success ? result.stdout : CommandService.failureOutput(result),
+      exitCode: result.exitCode,
+      success,
+      startedAt,
+      durationMs: result.durationMs,
+      truncated: result.truncated,
+    });
+
+    return result;
+  }
+
+  /** Runs the command; never throws. Failures are returned as results with exitCode null. */
+  private async attempt(target: ExecutionTarget, command: string): Promise<{ startedAt: Date; result: ExecutionResult }> {
     let privateKey: Buffer;
     try {
       privateKey = await fs.readFile(target.keyRef);
     } catch {
-      throw new Error('SSH key could not be loaded');
+      // Never include the key path (keyRef) in output, logs or responses (I5).
+      return { startedAt: new Date(), result: CommandService.failed(KEY_LOAD_ERROR, 0) };
     }
 
-    const sshConfig: ConnectConfig = {
-      host: target.host,
-      port: target.port,
-      username: target.sshUser,
-      privateKey,
-    };
-
+    // durationMs: from just before connecting until the result is known.
     const startedAt = new Date();
-    const log = (output: string, exitCode: number | null) =>
-      this.historyService.saveHistory({
-        userId: user.userId,
-        serverId: target.id,
+    const t0 = performance.now();
+    const elapsed = () => Math.round(performance.now() - t0);
+    try {
+      const run = await this.sshExecutor.run(
+        { host: target.host, port: target.port, username: target.sshUser, privateKey },
         command,
-        output,
-        exitCode,
-        success: exitCode === 0,
-        startedAt,
-        durationMs: Date.now() - startedAt.getTime(),
-        truncated: false,
-      });
+        this.runOptions
+      );
+      return { startedAt, result: { ...run, durationMs: elapsed(), truncated: false } };
+    } catch (error) {
+      return { startedAt, result: CommandService.failed(describeFailure(error), elapsed()) };
+    }
+  }
 
-    return new Promise((resolve, reject) => {
-      const connection = new Client();
+  private static failed(message: string, durationMs: number): ExecutionResult {
+    return { stdout: '', stderr: message, exitCode: null, durationMs, truncated: false, error: message };
+  }
 
-      connection.on('ready', () => {
-        connection.exec(command, async (error, stream) => {
-          if (error) {
-            connection.end();
-            await log(error.message, null);
-            return reject(error);
-          }
-
-          let stdout = '';
-          let stderr = '';
-
-          stream.on('close', async (code: any, signal: any) => {
-            connection.end();
-            const success = code === 0;
-            await log(success ? stdout : stderr, typeof code === 'number' ? code : null);
-
-            success ? resolve(stdout.trim()) : reject(new Error(stderr || `Command failed with code ${code}`));
-          }).on('data', (data: Buffer) => {
-            stdout += data.toString();
-          }).stderr.on('data', (data: Buffer) => {
-            stderr += data.toString();
-          });
-        });
-      }).on('error', async (err) => {
-        await log(`SSH Connection error: ${err.message}`, null);
-        reject(new Error(`SSH Connection error: ${err.message}`));
-      }).connect(sshConfig);
-    });
+  private static failureOutput(result: ExecutionResult): string {
+    if (result.error) return result.error;
+    return result.stderr || `Command failed with exit code ${result.exitCode}`;
   }
 }

@@ -8,7 +8,7 @@ export class CommandController {
   runCommand = async (req: Request, res: Response): Promise<void> => {
     const { serverId, command } = req.body ?? {};
 
-    if (!command) {
+    if (typeof command !== 'string' || command.trim() === '') {
       res.status(400).json({ error: 'Command is required' });
       return;
     }
@@ -16,7 +16,6 @@ export class CommandController {
       res.status(400).json({ error: 'serverId must be a positive integer' });
       return;
     }
-
     if (!req.user) {
       res.status(401).json({ error: 'Invalid or expired token' });
       return;
@@ -24,13 +23,21 @@ export class CommandController {
 
     try {
       const result = await this.commandService.executeRemoteCommand(req.user, serverId, command);
-      res.status(200).json({ success: true, result });
-    } catch (error: any) {
+      const { stdout, stderr, exitCode, durationMs, error } = result;
+
+      if (exitCode === 0) {
+        res.status(200).json({ success: true, stdout, exitCode, durationMs });
+      } else if (error) {
+        res.status(500).json({ success: false, error, exitCode, durationMs });
+      } else {
+        res.status(500).json({ success: false, stderr, exitCode, durationMs });
+      }
+    } catch (error) {
       if (error instanceof NotFoundError) {
         res.status(404).json({ success: false, error: error.message });
         return;
       }
-      res.status(500).json({ success: false, error: error.message });
+      res.status(500).json({ success: false, error: 'Command execution failed' });
     }
-  }
+  };
 }

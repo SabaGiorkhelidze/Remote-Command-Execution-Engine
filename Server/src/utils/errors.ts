@@ -13,3 +13,11 @@ export class ConflictError extends Error {
     this.name = "ConflictError";
   }
 }
+
+/** The SSH session could not be established or the command could not be started. */
+export class SshConnectionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SshConnectionError";
+  }
+}
