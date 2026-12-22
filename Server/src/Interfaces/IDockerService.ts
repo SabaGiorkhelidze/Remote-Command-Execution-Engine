@@ -18,5 +18,6 @@ export interface IDockerService {
   ): Promise<Docker.Container>;
   getAllContainers(): Promise<ContainerSummary[]>;
   getContainerById(id: string): Promise<Docker.ContainerInspectInfo>;
-  getLogsFromContainerById(id: string, writeFile?: boolean): Promise<any>;
+  /** Last `tail` lines of stdout + stderr, each prefixed with its Docker timestamp. */
+  getLogsFromContainerById(id: string, tail: number): Promise<string[]>;
 }
