@@ -1,38 +1,47 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth, useSession } from "../auth/AuthContext";
 import { navFor } from "../nav";
 import { ChangePasswordModal } from "./ChangePasswordModal";
-import { Notice, RoleBadge } from "./ui";
+import { BoxIcon, ClockIcon, LockIcon, LogoutIcon, ServerIcon, TerminalIcon, UserIcon } from "./icons";
+import { useToast } from "./Toast";
+import { initial, ROLE_LABEL } from "./ui";
+
+const ICONS: Record<string, ReactNode> = {
+  "/run": <TerminalIcon />,
+  "/history": <ClockIcon />,
+  "/docker": <BoxIcon />,
+  "/servers": <ServerIcon />,
+  "/users": <UserIcon />,
+};
 
 export function Layout() {
   const session = useSession();
+  const toast = useToast();
   const [changingPassword, setChangingPassword] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!message) return;
-    const timer = window.setTimeout(() => setMessage(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [message]);
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark">&gt;_</span> Remote Command Engine
+    <div className="shell">
+      <nav className="rail" aria-label="Main">
+        <div className="brand-mark" title="Remote Command Engine">
+          &gt;_
         </div>
-        <nav className="nav">
-          {navFor(session.role).map((item) => (
-            <NavLink key={item.to} to={item.to} className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+        {navFor(session.role).map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            aria-label={item.label}
+            className={({ isActive }) => (isActive ? "rail-link active" : "rail-link")}
+          >
+            {ICONS[item.to]}
+            <span className="tip" aria-hidden="true">
               {item.label}
-            </NavLink>
-          ))}
-        </nav>
-        <UserMenu onChangePassword={() => setChangingPassword(true)} />
-      </header>
+            </span>
+          </NavLink>
+        ))}
+        <AccountMenu onChangePassword={() => setChangingPassword(true)} />
+      </nav>
       <main className="content">
-        {message && <Notice>{message}</Notice>}
         <Outlet />
       </main>
       {changingPassword && (
@@ -40,7 +49,7 @@ export function Layout() {
           onClose={() => setChangingPassword(false)}
           onChanged={() => {
             setChangingPassword(false);
-            setMessage("Your password has been changed.");
+            toast("Your password has been changed.");
           }}
         />
       )}
@@ -48,7 +57,7 @@ export function Layout() {
   );
 }
 
-function UserMenu({ onChangePassword }: { onChangePassword: () => void }) {
+function AccountMenu({ onChangePassword }: { onChangePassword: () => void }) {
   const session = useSession();
   const { logout } = useAuth();
   const [open, setOpen] = useState(false);
@@ -56,10 +65,16 @@ function UserMenu({ onChangePassword }: { onChangePassword: () => void }) {
 
   useEffect(() => {
     if (!open) return;
+    root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     const onDown = (event: MouseEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        root.current?.querySelector<HTMLElement>(".avatar-btn")?.focus();
+      }
+    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
@@ -69,17 +84,25 @@ function UserMenu({ onChangePassword }: { onChangePassword: () => void }) {
   }, [open]);
 
   return (
-    <div className="user" ref={root}>
-      <button className="user-trigger" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className="user-name">{session.username}</span>
-        <RoleBadge role={session.role} />
-        <span className="caret" aria-hidden>
-          ▾
-        </span>
+    <div className="account" ref={root}>
+      <button
+        type="button"
+        className="avatar-btn"
+        aria-label={`Account: ${session.username}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {initial(session.username)}
       </button>
       {open && (
-        <div className="menu" role="menu">
+        <div className="menu" role="menu" aria-label="Account">
+          <div className="menu-head">
+            <strong>{session.username}</strong>
+            <span>{ROLE_LABEL[session.role]}</span>
+          </div>
           <button
+            type="button"
             role="menuitem"
             className="menu-item"
             onClick={() => {
@@ -87,9 +110,11 @@ function UserMenu({ onChangePassword }: { onChangePassword: () => void }) {
               onChangePassword();
             }}
           >
+            <LockIcon />
             Change password
           </button>
-          <button role="menuitem" className="menu-item" onClick={() => logout()}>
+          <button type="button" role="menuitem" className="menu-item" onClick={() => logout()}>
+            <LogoutIcon />
             Log out
           </button>
         </div>

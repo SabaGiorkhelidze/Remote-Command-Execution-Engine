@@ -1,20 +1,33 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { Api } from "../api/endpoints";
 import { describeError } from "../api/client";
-import type { HistoryFilters, HistoryPage as HistoryPageData, ServerOption, UserOption } from "../api/types";
+import type { HistoryFilters, HistoryItem, HistoryPage as HistoryPageData, ServerOption, UserOption } from "../api/types";
 import { useSession } from "../auth/AuthContext";
-import { Badge, ErrorBanner, Field, formatLocal, LOCAL_TIME_ZONE, PageHeader } from "../components/ui";
+import {
+  ErrorBanner,
+  formatLocal,
+  formatUtc,
+  formatWhen,
+  LOCAL_TIME_ZONE,
+  PageHeader,
+  ResultText,
+  resultLabel,
+  Segmented,
+} from "../components/ui";
+
+type ResultFilter = "" | "true" | "false";
 
 interface FormState {
   serverId: string;
   userId: string;
-  success: "" | "true" | "false";
+  success: ResultFilter;
   /** datetime-local values, in the browser's time zone */
   from: string;
   to: string;
 }
 
 const EMPTY: FormState = { serverId: "", userId: "", success: "", from: "", to: "" };
+const PAGE_SIZES = [20, 50, 100];
 
 /** datetime-local (local time) -> ISO UTC for the API. */
 function toIso(local: string): string | undefined {
@@ -29,7 +42,7 @@ export function HistoryPage() {
   const [data, setData] = useState<HistoryPageData | null>(null);
   const [servers, setServers] = useState<(ServerOption & { isActive?: boolean })[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
-  const [expanded, setExpanded] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,10 +69,12 @@ export function HistoryPage() {
     setLoading(true);
     Api.history(filters)
       .then((result) => {
-        if (!cancelled) {
-          setData(result);
-          setError(null);
-        }
+        if (cancelled) return;
+        setData(result);
+        setError(null);
+        setSelectedId((current) =>
+          result.history.some((h) => h.id === current) ? current : (result.history[0]?.id ?? null)
+        );
       })
       .catch((err) => !cancelled && setError(describeError(err)))
       .finally(() => !cancelled && setLoading(false));
@@ -74,139 +89,212 @@ export function HistoryPage() {
   }
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
+  const selected = data?.history.find((h) => h.id === selectedId) ?? null;
+  const filtered = JSON.stringify(form) !== JSON.stringify(EMPTY);
+  const rows = data?.history ?? [];
+
+  function onRowKey(event: KeyboardEvent, index: number) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const next = rows[index + (event.key === "ArrowDown" ? 1 : -1)];
+    if (!next) return;
+    setSelectedId(next.id);
+    (event.currentTarget.parentElement?.children[index + (event.key === "ArrowDown" ? 1 : -1)] as HTMLElement)?.focus();
+  }
 
   return (
     <>
-      <PageHeader title="History" subtitle={`Audit log, newest first. Times are shown in your time zone (${LOCAL_TIME_ZONE}).`} />
+      <PageHeader title="History" subtitle={`Every run, newest first. Times in ${LOCAL_TIME_ZONE}.`} />
 
-      <div className="card filters">
-        <Field label="Server">
-          <select value={form.serverId} onChange={(e) => update("serverId", e.target.value)}>
-            <option value="">All servers</option>
-            {servers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-                {s.isActive === false ? " (inactive)" : ""}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="User">
-          <select value={form.userId} onChange={(e) => update("userId", e.target.value)}>
-            <option value="">All users</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.username}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Result">
-          <select value={form.success} onChange={(e) => update("success", e.target.value as FormState["success"])}>
-            <option value="">Any</option>
-            <option value="true">Success</option>
-            <option value="false">Failed</option>
-          </select>
-        </Field>
-        <Field label="From">
+      <div className="toolbar toolbar-panel" role="search">
+        <select aria-label="Server" value={form.serverId} onChange={(e) => update("serverId", e.target.value)}>
+          <option value="">All servers</option>
+          {servers.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+              {s.isActive === false ? " (inactive)" : ""}
+            </option>
+          ))}
+        </select>
+        <select aria-label="User" value={form.userId} onChange={(e) => update("userId", e.target.value)}>
+          <option value="">All users</option>
+          {users.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.username}
+            </option>
+          ))}
+        </select>
+        <Segmented<ResultFilter>
+          label="Result"
+          className="seg-on-bg"
+          value={form.success}
+          onChange={(v) => update("success", v)}
+          options={[
+            { value: "", label: "All" },
+            { value: "true", label: "Succeeded" },
+            { value: "false", label: "Failed" },
+          ]}
+        />
+        <label className="inline-label">
+          From
           <input type="datetime-local" value={form.from} onChange={(e) => update("from", e.target.value)} />
-        </Field>
-        <Field label="To">
+        </label>
+        <label className="inline-label">
+          To
           <input type="datetime-local" value={form.to} onChange={(e) => update("to", e.target.value)} />
-        </Field>
-        <button
-          className="btn btn-ghost filters-reset"
-          onClick={() => {
-            setForm(EMPTY);
-            setPage(1);
-          }}
-        >
-          Reset
-        </button>
+        </label>
+        <span className="spacer" />
+        {filtered && (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              setForm(EMPTY);
+              setPage(1);
+            }}
+          >
+            Clear filters
+          </button>
+        )}
       </div>
 
       <ErrorBanner message={error} />
 
-      <div className="card table-card">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Started</th>
-              <th>User</th>
-              <th>Server</th>
-              <th>Command</th>
-              <th>Result</th>
-              <th className="num">Exit</th>
-              <th className="num">Duration</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data?.history.map((row) => (
-              <Fragment key={row.id}>
-                <tr
-                  className={`clickable ${expanded === row.id ? "selected" : ""}`}
-                  onClick={() => setExpanded(expanded === row.id ? null : row.id)}
-                  title="Click to show the full output"
-                >
-                  <td className="nowrap">{formatLocal(row.startedAt)}</td>
-                  <td>{row.user.username}</td>
-                  <td>
-                    {row.server.name} <span className="muted">{row.server.host}</span>
-                  </td>
-                  <td className="mono cmd-cell">{row.command}</td>
-                  <td className="nowrap">
-                    {row.success ? <Badge tone="ok">success</Badge> : <Badge tone="fail">failed</Badge>}{" "}
-                    {row.truncated && <Badge tone="warn">truncated</Badge>}
-                  </td>
-                  <td className="num">{row.exitCode ?? "—"}</td>
-                  <td className="num nowrap">{row.durationMs} ms</td>
+      <div className="split">
+        <section className="panel split-main" aria-label="Runs" aria-busy={loading}>
+          <div className="table-scroll">
+            <table className="t">
+              <thead>
+                <tr>
+                  <th scope="col">When</th>
+                  <th scope="col">Command</th>
+                  <th scope="col">Server</th>
+                  <th scope="col">User</th>
+                  <th scope="col">Result</th>
+                  <th scope="col" className="num">
+                    Took
+                  </th>
                 </tr>
-                {expanded === row.id && (
-                  <tr className="expanded-row">
-                    <td colSpan={7}>
-                      <div className="stream-label">{row.success ? "stdout" : "stderr / error"}</div>
-                      <pre className={`terminal ${row.success ? "" : "terminal-error"}`}>{row.output || "(no output)"}</pre>
+              </thead>
+              <tbody>
+                {rows.map((row, index) => (
+                  <tr
+                    key={row.id}
+                    tabIndex={0}
+                    aria-selected={row.id === selectedId}
+                    className={`clickable ${row.id === selectedId ? "selected" : ""}`}
+                    onClick={() => setSelectedId(row.id)}
+                    onKeyDown={(e) => onRowKey(e, index)}
+                  >
+                    <td className="time">{formatWhen(row.startedAt)}</td>
+                    <td className="cmd">{row.command}</td>
+                    <td>{row.server.name}</td>
+                    <td>{row.user.username}</td>
+                    <td>
+                      <ResultText run={row} />
+                      {row.truncated && <span className="muted"> · truncated</span>}
+                    </td>
+                    <td className="num mono nowrap" style={{ fontSize: 12.5 }}>
+                      {row.durationMs} ms
+                    </td>
+                  </tr>
+                ))}
+                {data && rows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="empty">
+                      {filtered ? "No runs match these filters." : "Nothing has been run yet."}
                     </td>
                   </tr>
                 )}
-              </Fragment>
-            ))}
-            {data && data.history.length === 0 && (
-              <tr>
-                <td colSpan={7} className="empty">
-                  No entries match these filters.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-
-        <div className="pager">
-          <span className="muted">
-            {data ? `${data.total} entr${data.total === 1 ? "y" : "ies"} · page ${data.page} of ${pages}` : loading ? "Loading…" : ""}
-          </span>
-          <span className="spacer" />
-          <label className="inline-field">
-            Rows
-            <select
-              value={limit}
-              onChange={(e) => {
-                setLimit(Number(e.target.value));
-                setPage(1);
-              }}
+              </tbody>
+            </table>
+          </div>
+          <div className="pager">
+            <span>
+              {data
+                ? `${data.total} run${data.total === 1 ? "" : "s"} · page ${data.page} of ${pages}`
+                : loading
+                  ? "Loading…"
+                  : ""}
+            </span>
+            <span className="spacer" />
+            <label className="inline-label">
+              Rows
+              <select
+                value={limit}
+                onChange={(e) => {
+                  setLimit(Number(e.target.value));
+                  setPage(1);
+                }}
+              >
+                {PAGE_SIZES.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="btn btn-xs" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs"
+              disabled={page >= pages || loading}
+              onClick={() => setPage((p) => p + 1)}
             >
-              {[20, 50, 100].map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
-          <button className="btn btn-ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-            ← Prev
-          </button>
-          <button className="btn btn-ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
-            Next →
-          </button>
+              Next
+            </button>
+          </div>
+        </section>
+
+        <aside className="panel split-side detail" aria-label="Run details">
+          {selected ? <RunDetail run={selected} /> : <div className="detail-empty">Select a run to see its output.</div>}
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function RunDetail({ run }: { run: HistoryItem }) {
+  return (
+    <>
+      <div className="detail-body">
+        <div className="detail-top">
+          <span>Run #{run.id}</span>
+          <span className={`pill ${run.success ? "pill-ok" : "pill-fail"}`}>
+            {run.success ? "succeeded" : "failed"} · {resultLabel(run)}
+          </span>
         </div>
+        <div className="detail-cmd">{run.command}</div>
+        <dl className="kv">
+          <dt>Server</dt>
+          <dd>
+            {run.server.name} <span className="muted">· {run.server.host}</span>
+          </dd>
+          <dt>User</dt>
+          <dd>{run.user.username}</dd>
+          <dt>Started</dt>
+          <dd>
+            {formatLocal(run.startedAt)} <span className="muted">· {formatUtc(run.startedAt)}</span>
+          </dd>
+          <dt>Took</dt>
+          <dd>{run.durationMs} ms</dd>
+          {run.truncated && (
+            <>
+              <dt>Output</dt>
+              <dd>
+                <span className="pill pill-warn">truncated</span>
+              </dd>
+            </>
+          )}
+        </dl>
+      </div>
+      <div className="detail-out">
+        <div className="mono muted" style={{ fontSize: 11 }}>
+          {run.success ? "output" : "stderr / error"}
+        </div>
+        <pre className={run.success ? "" : "out-err"}>{run.output || "(no output)"}</pre>
       </div>
     </>
   );
