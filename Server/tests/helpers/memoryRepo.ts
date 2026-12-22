@@ -31,6 +31,10 @@ function matches(row: Row, where: Row | undefined): boolean {
   return Object.entries(where).every(([key, expected]) => matchesValue(row[key], expected));
 }
 
+function stripUndefined<T>(data: T): T {
+  return Object.fromEntries(Object.entries(data as Row).filter(([, v]) => v !== undefined)) as T;
+}
+
 interface FindOpts {
   where?: Row;
   order?: Record<string, "ASC" | "DESC">;
@@ -48,7 +52,14 @@ export class InMemoryRepository<T extends { id: number }> {
   rows: T[] = [];
   private nextId = 1;
 
-  constructor(private hydrate: (row: T) => T = (row) => row) {}
+  /**
+   * @param hydrate attaches relations to returned rows
+   * @param defaults column defaults applied on insert (what PostgreSQL would fill in)
+   */
+  constructor(
+    private hydrate: (row: T) => T = (row) => row,
+    private defaults: () => Partial<T> = () => ({})
+  ) {}
 
   asRepository(): Repository<T> {
     return this as unknown as Repository<T>;
@@ -60,7 +71,7 @@ export class InMemoryRepository<T extends { id: number }> {
 
   async save(entity: T): Promise<T> {
     if (!entity.id) {
-      const row = { ...entity, id: this.nextId++ };
+      const row = { ...this.defaults(), ...stripUndefined(entity), id: this.nextId++ } as T;
       this.rows.push(row);
       return { ...row };
     }
@@ -71,7 +82,7 @@ export class InMemoryRepository<T extends { id: number }> {
   }
 
   async insert(data: Partial<T>): Promise<{ identifiers: { id: number }[] }> {
-    const row = { ...data, id: this.nextId++ } as T;
+    const row = { ...this.defaults(), ...stripUndefined(data), id: this.nextId++ } as T;
     this.rows.push(row);
     return { identifiers: [{ id: row.id }] };
   }
@@ -83,6 +94,10 @@ export class InMemoryRepository<T extends { id: number }> {
 
   async find(opts: FindOpts = {}): Promise<T[]> {
     return this.query(opts).map((row) => this.hydrate({ ...row }));
+  }
+
+  async count(opts: FindOpts = {}): Promise<number> {
+    return this.rows.filter((r) => matches(r as unknown as Row, opts.where)).length;
   }
 
   async findAndCount(opts: FindOpts = {}): Promise<[T[], number]> {

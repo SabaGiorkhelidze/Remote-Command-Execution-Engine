@@ -37,5 +37,6 @@ export function buildContainer(dataSource: DataSource): AppControllers {
     historyController: new HistoryController(historyService),
     dockerController: new DockerController(new DockerService(new Docker())),
     gitController: new GitController(new GitService()),
+    identities: userService,
   };
 }

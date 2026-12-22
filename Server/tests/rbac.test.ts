@@ -2,7 +2,7 @@ import request from "supertest";
 import { canExecuteCommand, isAllowListed } from "../src/utils/commandPolicy";
 import { Role } from "../src/types/auth";
 import { FakeSshExecutor } from "./helpers/fakes";
-import { buildTestApp } from "./helpers/testApp";
+import { buildTestApp, TEST_PASSWORD } from "./helpers/testApp";
 
 describe("RBAC: permit(role, command)", () => {
   it("RBAC: viewer -> 403 on execute (even an allow-listed command)", async () => {
@@ -89,7 +89,11 @@ describe("RBAC: permission matrix", () => {
     ["GET active servers (picker)", "get", "/api/servers/active", undefined, { viewer: 200, operator: 200, admin: 200 }],
     ["GET user options (picker)", "get", "/api/users/options", undefined, { viewer: 200, operator: 200, admin: 200 }],
     ["GET allowed commands", "get", "/api/ssh/allowed-commands", undefined, { viewer: 403, operator: 200, admin: 200 }],
-    ["POST users", "post", "/api/users", { username: "new", password: "pw", role: "viewer" }, { viewer: 403, operator: 403, admin: 201 }],
+    ["POST users", "post", "/api/users", { username: "new", password: "new-password-1", role: "viewer" }, { viewer: 403, operator: 403, admin: 201 }],
+    ["PATCH users/:id", "patch", "/api/users/3", { email: "v@example.test" }, { viewer: 403, operator: 403, admin: 200 }],
+    ["POST users/:id/reset-password", "post", "/api/users/3/reset-password", { newPassword: "reset-password-1" }, { viewer: 403, operator: 403, admin: 200 }],
+    ["GET auth/me", "get", "/api/auth/me", undefined, { viewer: 200, operator: 200, admin: 200 }],
+    ["POST auth/change-password", "post", "/api/auth/change-password", { currentPassword: TEST_PASSWORD, newPassword: "changed-password-1" }, { viewer: 200, operator: 200, admin: 200 }],
   ];
 
   it.each(cases)("RBAC: %s", async (_name, method, path, body, expected) => {

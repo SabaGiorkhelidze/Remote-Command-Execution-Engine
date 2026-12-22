@@ -37,3 +37,11 @@ export class AuditLogError extends Error {
     this.name = "AuditLogError";
   }
 }
+
+/** The request is well-formed but breaks a rule (password policy, self-demotion, ...): 400. */
+export class BadRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BadRequestError";
+  }
+}

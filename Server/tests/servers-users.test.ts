@@ -113,7 +113,14 @@ describe("User management (admin)", () => {
       .set("Authorization", admin(t))
       .send({ username: "new-op", password: "s3cret-pass", role: "operator", email: "op@example.test" });
     expect(created.status).toBe(201);
-    expect(created.body.user).toEqual({ id: expect.any(Number), username: "new-op", email: "op@example.test", role: "operator" });
+    expect(created.body.user).toEqual({
+      id: expect.any(Number),
+      username: "new-op",
+      email: "op@example.test",
+      role: "operator",
+      isActive: true,
+      createdAt: expect.any(String),
+    });
 
     const stored = t.userRepo.rows.find((u) => u.username === "new-op")!;
     expect(stored.passwordHash).toMatch(/^\$2[aby]\$/);
@@ -140,21 +147,23 @@ describe("User management (admin)", () => {
     const t = await buildTestApp();
     const post = (body: object) => request(t.app).post("/api/users").set("Authorization", admin(t)).send(body);
     expect((await post({ username: "x" })).status).toBe(400);
-    expect((await post({ username: "x", password: "p", role: "root" })).status).toBe(400);
-    expect((await post({ username: "x", password: "p", email: 5 })).status).toBe(400);
-    expect((await post({ username: "viewer-user", password: "p" })).status).toBe(409);
+    expect((await post({ username: "x", password: "long-enough-1", role: "root" })).status).toBe(400);
+    expect((await post({ username: "x", password: "long-enough-1", email: 5 })).status).toBe(400);
+    expect((await post({ username: "viewer-user", password: "long-enough-1" })).status).toBe(409);
 
     const patch = (id: string, body: object) => request(t.app).patch(`/api/users/${id}`).set("Authorization", admin(t)).send(body);
     expect((await patch("abc", {})).status).toBe(400);
     expect((await patch("1", { role: "root" })).status).toBe(400);
     expect((await patch("1", { password: "" })).status).toBe(400);
+    expect((await patch("2", { password: "short" })).status).toBe(400);
+    expect((await patch("2", { isActive: "no" })).status).toBe(400);
     expect((await patch("1", { email: 1 })).status).toBe(400);
     expect((await patch("999", { role: "viewer" })).status).toBe(404);
   });
 
   it("users: default role is viewer", async () => {
     const t = await buildTestApp();
-    const res = await request(t.app).post("/api/users").set("Authorization", admin(t)).send({ username: "plain", password: "pw" });
+    const res = await request(t.app).post("/api/users").set("Authorization", admin(t)).send({ username: "plain", password: "plain-password" });
     expect(res.body.user.role).toBe("viewer");
   });
 });

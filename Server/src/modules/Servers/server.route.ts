@@ -1,9 +1,8 @@
-import { Router } from "express";
+import { RequestHandler, Router } from "express";
 import { ServerController } from "./server.controller";
-import { authMiddleware } from "../../middlewares/auth.middleware";
 import { requireRole } from "../../middlewares/role.middleware";
 
-export function createServerRouter(serverController: ServerController): Router {
+export function createServerRouter(serverController: ServerController, authMiddleware: RequestHandler): Router {
   const serverRouter = Router();
   // Read-only picker for every role (id, name, host of active servers; never keyRef).
   serverRouter.get("/active", authMiddleware, requireRole("viewer", "operator", "admin"), serverController.activeOptions);

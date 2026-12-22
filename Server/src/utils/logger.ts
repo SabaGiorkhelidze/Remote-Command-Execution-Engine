@@ -20,14 +20,14 @@ export const logger = {
   error: (message: string, meta?: Meta) => write("error", message, meta),
 
   /** A rejected authentication / authorisation attempt (400/401/403). Never logs the token. */
-  authRejected(request: Request, status: 400 | 401 | 403, reason: string): void {
+  authRejected(request: Request, status: 400 | 401 | 403, reason: string, userId?: number): void {
     write("warn", "auth.rejected", {
       status,
       reason,
       ip: request.ip,
       method: request.method,
       route: request.originalUrl.split("?")[0],
-      userId: request.user?.userId,
+      userId: userId ?? request.user?.userId,
     });
   },
 };

@@ -15,6 +15,19 @@ export function createLoginLimiter(): RateLimitRequestHandler {
   });
 }
 
+/** POST /api/auth/change-password: 5 attempts per minute per user (guessing the current password). */
+export function createChangePasswordLimiter(): RateLimitRequestHandler {
+  return rateLimit({
+    windowMs: ONE_MINUTE,
+    limit: 5,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    keyGenerator: (request: Request) =>
+      request.user ? `user:${request.user.userId}` : ipKeyGenerator(request.ip ?? ""),
+    message: { error: "Too many password change attempts, try again later" },
+  });
+}
+
 /** POST /api/ssh/execute-command: 30 requests per minute per user (must run after authMiddleware). */
 export function createExecuteLimiter(): RateLimitRequestHandler {
   return rateLimit({

@@ -4,7 +4,7 @@ import { Role } from "../types/auth";
 import { canExecuteCommand } from "../utils/commandPolicy";
 import { logger } from "../utils/logger";
 
-/** 403 unless the authenticated user's role is one of `roles`. Must run after authMiddleware. */
+/** 403 unless the authenticated user's role is one of `roles`. Must run after the auth middleware. */
 export const requireRole = (...roles: Role[]): RequestHandler => {
   return (request: Request, response: Response, next: NextFunction): void => {
     const role = request.user?.role;

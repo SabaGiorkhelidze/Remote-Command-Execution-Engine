@@ -86,6 +86,9 @@ describe("auth: verify(token)", () => {
       ["get", "/api/users"],
       ["post", "/api/users"],
       ["patch", "/api/users/1"],
+      ["post", "/api/users/1/reset-password"],
+      ["get", "/api/auth/me"],
+      ["post", "/api/auth/change-password"],
     ];
     for (const [method, path] of routes) {
       const res = await (request(t.app) as unknown as Record<string, (p: string) => request.Test>)[method](path);

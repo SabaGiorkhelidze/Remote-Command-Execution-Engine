@@ -59,6 +59,14 @@ describe("schema: User and Server", () => {
     expect(cols.role).toMatchObject({ type: "enum", enum: ["viewer", "operator", "admin"], default: "viewer" });
   });
 
+  it("schema: User.isActive defaults to true (deactivate, never delete); createdAt is a timestamptz create date", () => {
+    const cols = columns(User);
+    expect(cols.isActive.default).toBe(true);
+    const createdAt = storage.columns.find((c) => c.target === User && c.propertyName === "createdAt")!;
+    expect(createdAt.mode).toBe("createDate");
+    expect(createdAt.options.type).toBe("timestamptz");
+  });
+
   it("schema: Server has unique name, port default 22, hidden keyRef, isActive default true", () => {
     const cols = columns(Server);
     expect(cols.name.unique).toBe(true);

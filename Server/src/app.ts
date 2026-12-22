@@ -14,6 +14,8 @@ import { createHistoryRouter } from './modules/History/history.route';
 import { createGitRouter } from './modules/git/git.route';
 import { createDockerRouter } from './modules/docker/docker.route';
 import { createCorsMiddleware, DEV_CLIENT_ORIGIN } from './config/cors';
+import { createAuthMiddleware } from './middlewares/auth.middleware';
+import { IIdentityLookup } from './Interfaces/IUserService';
 
 export interface AppControllers {
   authController: AuthController;
@@ -23,6 +25,8 @@ export interface AppControllers {
   historyController: HistoryController;
   gitController: GitController;
   dockerController: DockerController;
+  /** Loads the current identity for each authenticated request (inactive/missing user -> 401). */
+  identities: IIdentityLookup;
 }
 
 export interface AppOptions {
@@ -37,13 +41,15 @@ export function createApp(controllers: AppControllers, options: AppOptions = {})
   app.use(createCorsMiddleware(options.corsOrigins ?? [DEV_CLIENT_ORIGIN]));
   app.use(express.json());
 
-  app.use('/api/auth', createAuthRouter(controllers.authController));
-  app.use('/api/users', createUserRouter(controllers.userController));
-  app.use('/api/servers', createServerRouter(controllers.serverController));
-  app.use('/api/ssh', createCommandRouter(controllers.commandController));
-  app.use('/api/getCommandHistory', createHistoryRouter(controllers.historyController));
-  app.use('/api/git', createGitRouter(controllers.gitController));
-  app.use('/api/docker', createDockerRouter(controllers.dockerController));
+  const auth = createAuthMiddleware(controllers.identities);
+
+  app.use('/api/auth', createAuthRouter(controllers.authController, auth));
+  app.use('/api/users', createUserRouter(controllers.userController, auth));
+  app.use('/api/servers', createServerRouter(controllers.serverController, auth));
+  app.use('/api/ssh', createCommandRouter(controllers.commandController, auth));
+  app.use('/api/getCommandHistory', createHistoryRouter(controllers.historyController, auth));
+  app.use('/api/git', createGitRouter(controllers.gitController, auth));
+  app.use('/api/docker', createDockerRouter(controllers.dockerController, auth));
 
   return app;
 }

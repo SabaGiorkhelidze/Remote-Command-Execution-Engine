@@ -82,6 +82,7 @@ export interface TestApp {
   key: { path: string; content: string };
   users: Record<Role, User>;
   token: (role: Role) => string;
+  userService: UserService;
 }
 
 /**
@@ -92,7 +93,8 @@ export interface TestApp {
 export async function buildTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   const events: string[] = [];
 
-  const userRepo = new InMemoryRepository<User>();
+  // PostgreSQL defaults: isActive = true, createdAt = now().
+  const userRepo = new InMemoryRepository<User>(undefined, () => ({ isActive: true, createdAt: new Date() }));
   const serverRepo = new InMemoryRepository<Server>();
   // Hydrates relations with FULL rows (incl. passwordHash / keyRef) to prove the mapper whitelists.
   const logRepo = new InMemoryRepository<CommandExecutionLog>((row) => ({
@@ -139,6 +141,7 @@ export async function buildTestApp(options: TestAppOptions = {}): Promise<TestAp
     historyController: new HistoryController(historyService),
     gitController: new GitController(fakeGitService()),
     dockerController: new DockerController(docker),
+    identities: userService,
   });
 
   // Records when the HTTP response has been sent, relative to saveHistory.
@@ -164,6 +167,7 @@ export async function buildTestApp(options: TestAppOptions = {}): Promise<TestAp
     key,
     users,
     token: (role: Role) => generateToken(users[role].id, users[role].username, role),
+    userService,
   };
 }
 

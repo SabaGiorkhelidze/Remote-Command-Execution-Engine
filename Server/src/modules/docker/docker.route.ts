@@ -1,9 +1,8 @@
-import { Router } from "express";
+import { RequestHandler, Router } from "express";
 import { DockerController } from "./docker.controller";
-import { authMiddleware } from "../../middlewares/auth.middleware";
 import { requireRole } from "../../middlewares/role.middleware";
 
-export function createDockerRouter(dockerController: DockerController): Router {
+export function createDockerRouter(dockerController: DockerController, authMiddleware: RequestHandler): Router {
   const dockerRouter = Router();
   const anyRole = requireRole("viewer", "operator", "admin");
   const operatorOrAdmin = requireRole("operator", "admin");
