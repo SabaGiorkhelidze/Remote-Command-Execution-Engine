@@ -1,4 +1,3 @@
-
 import { ExecutionRecord } from "../../types/types";
 import { CommandExecutionLog } from "../../Entity/CommandExecutionLog";
 import { Repository } from "typeorm";
@@ -7,31 +6,15 @@ import { IHistoryService } from "../../Interfaces/IHistoryService";
 export class HistoryService implements IHistoryService {
   constructor(private repo: Repository<CommandExecutionLog>) {}
 
-
-  async saveHistory(record: ExecutionRecord): Promise<CommandExecutionLog> {
-    try {
-      const newEntry = this.repo.create({
-        ...record,
-        timestamp: new Date(new Date(record.timestamp).getTime() + 4 * 60 * 60 * 1000), 
-      });
-      const savedEntry = await this.repo.save(newEntry);
-      console.log("History saved:", savedEntry);
-      return savedEntry;
-    } catch (error) {
-      console.error("Error saving history:", error);
-      throw new Error("Failed to save history");
-    }
+  /** Append-only (I2): INSERT only. startedAt is stored as-is (UTC, timestamptz). */
+  async saveHistory(record: ExecutionRecord): Promise<void> {
+    await this.repo.insert({ ...record });
   }
 
-  // fetch all records
-  async getHistory(): Promise<ExecutionRecord[]> {
-    try {
-      return this.repo.find({
-        order: { timestamp: "DESC" },
-      });
-    } catch (error) {
-      console.error("Error fetching history:", error);
-      throw new Error("Failed to fetch history");
-    }
+  // fetch all records, newest first (I4)
+  async getHistory(): Promise<CommandExecutionLog[]> {
+    return this.repo.find({
+      order: { startedAt: "DESC" },
+    });
   }
 }

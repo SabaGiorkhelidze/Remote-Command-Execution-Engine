@@ -17,8 +17,13 @@ export class CommandController {
       return;
     }
 
+    if (!req.user) {
+      res.status(401).json({ error: 'Invalid or expired token' });
+      return;
+    }
+
     try {
-      const result = await this.commandService.executeRemoteCommand(serverId, command);
+      const result = await this.commandService.executeRemoteCommand(req.user, serverId, command);
       res.status(200).json({ success: true, result });
     } catch (error: any) {
       if (error instanceof NotFoundError) {

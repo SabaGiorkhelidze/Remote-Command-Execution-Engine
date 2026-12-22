@@ -7,11 +7,18 @@ export interface SSHInput {
   command: string;
 }
 
+/** One row of Command_Execution_LOGS, as written by saveHistory. */
 export type ExecutionRecord = {
-  user?: string;
-  host: string;
+  userId: number;
+  serverId: number;
   command: string;
+  /** I3: stdout on success, stderr or error text on failure. */
   output: string;
-  timestamp: Date;
+  /** null when there was no exit code (connection error, timeout). */
+  exitCode: number | null;
   success: boolean;
+  /** UTC instant just before connecting. */
+  startedAt: Date;
+  durationMs: number;
+  truncated: boolean;
 };

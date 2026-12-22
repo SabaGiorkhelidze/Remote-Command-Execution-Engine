@@ -1,3 +1,5 @@
+import { AuthUser } from "../types/auth";
+
 export interface ICommandService {
-  executeRemoteCommand(serverId: number, command: string): Promise<string>;
+  executeRemoteCommand(user: AuthUser, serverId: number, command: string): Promise<string>;
 }

@@ -1,4 +1,5 @@
-import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+import { Entity, PrimaryGeneratedColumn, Column, OneToMany } from "typeorm";
+import { CommandExecutionLog } from "./CommandExecutionLog";
 import { ROLES, Role } from "../types/auth";
 
 @Entity({ name: "User" })
@@ -18,4 +19,7 @@ export class User {
 
   @Column({ type: "enum", enum: ROLES, default: "viewer" })
   role!: Role;
+
+  @OneToMany(() => CommandExecutionLog, (log) => log.user)
+  logs!: CommandExecutionLog[];
 }

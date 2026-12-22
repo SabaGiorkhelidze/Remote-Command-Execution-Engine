@@ -3,11 +3,12 @@ import { Client, ConnectConfig } from 'ssh2';
 import { IHistoryService } from '../../Interfaces/IHistoryService';
 import { ICommandService } from '../../Interfaces/ICommandService';
 import { IServerService } from '../../Interfaces/IServerService';
+import { AuthUser } from '../../types/auth';
 
 export class CommandService implements ICommandService {
   constructor(private historyService: IHistoryService, private serverService: IServerService) {}
 
-  async executeRemoteCommand(serverId: number, command: string): Promise<string> {
+  async executeRemoteCommand(user: AuthUser, serverId: number, command: string): Promise<string> {
     // Throws NotFoundError for unknown / inactive servers.
     const target = await this.serverService.getExecutionTarget(serverId);
 
@@ -26,6 +27,20 @@ export class CommandService implements ICommandService {
       privateKey,
     };
 
+    const startedAt = new Date();
+    const log = (output: string, exitCode: number | null) =>
+      this.historyService.saveHistory({
+        userId: user.userId,
+        serverId: target.id,
+        command,
+        output,
+        exitCode,
+        success: exitCode === 0,
+        startedAt,
+        durationMs: Date.now() - startedAt.getTime(),
+        truncated: false,
+      });
+
     return new Promise((resolve, reject) => {
       const connection = new Client();
 
@@ -33,14 +48,7 @@ export class CommandService implements ICommandService {
         connection.exec(command, async (error, stream) => {
           if (error) {
             connection.end();
-            await this.historyService.saveHistory({
-              user: target.sshUser,
-              host: target.host,
-              command,
-              output: error.message,
-              timestamp: new Date(),
-              success: false,
-            });
+            await log(error.message, null);
             return reject(error);
           }
 
@@ -50,14 +58,7 @@ export class CommandService implements ICommandService {
           stream.on('close', async (code: any, signal: any) => {
             connection.end();
             const success = code === 0;
-            await this.historyService.saveHistory({
-              user: target.sshUser,
-              host: target.host,
-              command,
-              output: success ? stdout.trim() : stderr.trim(),
-              timestamp: new Date(),
-              success,
-            });
+            await log(success ? stdout : stderr, typeof code === 'number' ? code : null);
 
             success ? resolve(stdout.trim()) : reject(new Error(stderr || `Command failed with code ${code}`));
           }).on('data', (data: Buffer) => {
@@ -67,14 +68,7 @@ export class CommandService implements ICommandService {
           });
         });
       }).on('error', async (err) => {
-        await this.historyService.saveHistory({
-          user: target.sshUser,
-          host: target.host,
-          command,
-          output: `SSH Connection error: ${err.message}`,
-          timestamp: new Date(),
-          success: false,
-        });
+        await log(`SSH Connection error: ${err.message}`, null);
         reject(new Error(`SSH Connection error: ${err.message}`));
       }).connect(sshConfig);
     });
