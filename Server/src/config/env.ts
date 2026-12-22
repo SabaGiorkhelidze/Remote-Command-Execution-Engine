@@ -22,3 +22,19 @@ export function getJwtSecret(): string {
   if (!secret) throw new Error("JWT_SECRET is not configured");
   return secret;
 }
+
+function positiveIntFromEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+export const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
+export const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
+
+/** COMMAND_TIMEOUT_MS (default 30000) and MAX_OUTPUT_BYTES per stream (default 1 MB). */
+export function getExecutionLimits(): { timeoutMs: number; maxOutputBytes: number } {
+  return {
+    timeoutMs: positiveIntFromEnv("COMMAND_TIMEOUT_MS", DEFAULT_COMMAND_TIMEOUT_MS),
+    maxOutputBytes: positiveIntFromEnv("MAX_OUTPUT_BYTES", DEFAULT_MAX_OUTPUT_BYTES),
+  };
+}

@@ -6,11 +6,12 @@ import { ExecutionTarget, IServerService } from '../../Interfaces/IServerService
 import { ISshExecutor, SshRunOptions } from '../../Interfaces/ISshExecutor';
 import { AuthUser } from '../../types/auth';
 import { ExecutionResult } from '../../types/types';
-import { SshConnectionError } from '../../utils/errors';
+import { AuditLogError, SshConnectionError, SshTimeoutError } from '../../utils/errors';
 
 const KEY_LOAD_ERROR = 'SSH key could not be loaded';
 
 function describeFailure(error: unknown): string {
+  if (error instanceof SshTimeoutError) return `timeout after ${error.timeoutMs}ms`;
   if (error instanceof SshConnectionError) return `SSH connection error: ${error.message}`;
   return error instanceof Error ? error.message : String(error);
 }
@@ -20,7 +21,7 @@ export class CommandService implements ICommandService {
     private historyService: IHistoryService,
     private serverService: IServerService,
     private sshExecutor: ISshExecutor,
-    private runOptions: SshRunOptions = {}
+    private runOptions: SshRunOptions
   ) {}
 
   async executeRemoteCommand(user: AuthUser, serverId: number, command: string): Promise<ExecutionResult> {
@@ -30,23 +31,28 @@ export class CommandService implements ICommandService {
     const { startedAt, result } = await this.attempt(target, command);
 
     const success = result.exitCode === 0;
-    await this.historyService.saveHistory({
-      userId: user.userId,
-      serverId: target.id,
-      command,
-      // I3: stdout on success, stderr or error text on failure.
-      output: success ? result.stdout : CommandService.failureOutput(result),
-      exitCode: result.exitCode,
-      success,
-      startedAt,
-      durationMs: result.durationMs,
-      truncated: result.truncated,
-    });
+    try {
+      await this.historyService.saveHistory({
+        userId: user.userId,
+        serverId: target.id,
+        command,
+        // I3: stdout on success, stderr or error text on failure.
+        output: success ? result.stdout : CommandService.failureOutput(result),
+        exitCode: result.exitCode,
+        success,
+        startedAt,
+        durationMs: result.durationMs,
+        truncated: result.truncated,
+      });
+    } catch {
+      // Fail closed (I1): without a log row the output must not be returned.
+      throw new AuditLogError();
+    }
 
     return result;
   }
 
-  /** Runs the command; never throws. Failures are returned as results with exitCode null. */
+  /** Runs the command; never throws. Timeouts and connection errors become results with exitCode null. */
   private async attempt(target: ExecutionTarget, command: string): Promise<{ startedAt: Date; result: ExecutionResult }> {
     let privateKey: Buffer;
     try {
@@ -66,7 +72,7 @@ export class CommandService implements ICommandService {
         command,
         this.runOptions
       );
-      return { startedAt, result: { ...run, durationMs: elapsed(), truncated: false } };
+      return { startedAt, result: { ...run, durationMs: elapsed() } };
     } catch (error) {
       return { startedAt, result: CommandService.failed(describeFailure(error), elapsed()) };
     }

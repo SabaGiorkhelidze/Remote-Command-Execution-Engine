@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { ICommandService } from '../../Interfaces/ICommandService';
-import { NotFoundError } from '../../utils/errors';
+import { AuditLogError, NotFoundError } from '../../utils/errors';
 
 export class CommandController {
   constructor(private commandService: ICommandService) {}
@@ -35,6 +35,11 @@ export class CommandController {
     } catch (error) {
       if (error instanceof NotFoundError) {
         res.status(404).json({ success: false, error: error.message });
+        return;
+      }
+      if (error instanceof AuditLogError) {
+        // Fail closed: no command output without a log row.
+        res.status(500).json({ error: 'Audit log write failed' });
         return;
       }
       res.status(500).json({ success: false, error: 'Command execution failed' });

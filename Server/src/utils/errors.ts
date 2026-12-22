@@ -21,3 +21,19 @@ export class SshConnectionError extends Error {
     this.name = "SshConnectionError";
   }
 }
+
+/** The command did not finish within COMMAND_TIMEOUT_MS. */
+export class SshTimeoutError extends Error {
+  constructor(public readonly timeoutMs: number) {
+    super(`timeout after ${timeoutMs}ms`);
+    this.name = "SshTimeoutError";
+  }
+}
+
+/** The log row could not be written; the command output must not be returned (fail-closed). */
+export class AuditLogError extends Error {
+  constructor() {
+    super("Audit log write failed");
+    this.name = "AuditLogError";
+  }
+}

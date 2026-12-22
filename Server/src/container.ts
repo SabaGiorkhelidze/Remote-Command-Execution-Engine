@@ -18,6 +18,7 @@ import { HistoryController } from "./modules/History/history.controller";
 import { CommandService } from "./modules/Command/command.service";
 import { CommandController } from "./modules/Command/command.controller";
 import { Ssh2Executor } from "./modules/Command/ssh2.executor";
+import { getExecutionLimits } from "./config/env";
 
 import { DockerService } from "./modules/docker/docker.service";
 import { DockerController } from "./modules/docker/docker.controller";
@@ -38,7 +39,7 @@ export const historyController = new HistoryController(historyService);
 const serverService = new ServerService(AppDataSource.getRepository(Server));
 export const serverController = new ServerController(serverService);
 
-const commandService = new CommandService(historyService, serverService, new Ssh2Executor());
+const commandService = new CommandService(historyService, serverService, new Ssh2Executor(), getExecutionLimits());
 export const commandController = new CommandController(commandService);
 
 const dockerService = new DockerService(new Docker());
