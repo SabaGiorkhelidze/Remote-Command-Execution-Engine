@@ -1,3 +1,3 @@
 export interface ICommandService {
-  executeRemoteCommand(command: string): Promise<string>;
+  executeRemoteCommand(serverId: number, command: string): Promise<string>;
 }

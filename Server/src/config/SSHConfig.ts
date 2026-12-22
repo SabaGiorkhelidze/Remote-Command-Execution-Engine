@@ -1,16 +1,20 @@
-import * as fs from 'fs';
-import * as path from 'path';
-import * as dotenv from 'dotenv';
+import * as path from "path";
+import { CreateServerInput } from "../Interfaces/IServerService";
 
-dotenv.config();
-
-const keyPath = path.resolve(process.env.SSH_PRIVATE_KEY!);
-
-console.log("Resolved SSH key path:", keyPath);
-
-export const sshConfig = {
-    host: process.env.SSH_HOST!,
-    port: Number(process.env.SSH_PORT) || 22,
-    username: process.env.SSH_USER!,
-    privateKey: fs.readFileSync(keyPath),
-};
+/**
+ * .env fallback, used ONLY by `npm run seed:server` to register a first server.
+ * At runtime every SSH target comes from the Server table.
+ */
+export function getSeedServerFromEnv(): CreateServerInput {
+  const { SSH_HOST, SSH_PORT, SSH_USER, SSH_PRIVATE_KEY, SEED_SERVER_NAME } = process.env;
+  if (!SSH_HOST || !SSH_USER || !SSH_PRIVATE_KEY) {
+    throw new Error("SSH_HOST, SSH_USER and SSH_PRIVATE_KEY must be set");
+  }
+  return {
+    name: SEED_SERVER_NAME || SSH_HOST,
+    host: SSH_HOST,
+    port: Number(SSH_PORT) || 22,
+    sshUser: SSH_USER,
+    keyRef: path.resolve(SSH_PRIVATE_KEY),
+  };
+}

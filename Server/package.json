@@ -6,7 +6,8 @@
     "dev": "ts-node-dev --respawn --transpile-only ./server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "seed:admin": "ts-node ./src/scripts/seedAdmin.ts"
+    "seed:admin": "ts-node ./src/scripts/seedAdmin.ts",
+    "seed:server": "ts-node ./src/scripts/seedServer.ts"
   },
   "keywords": [],
   "author": "",

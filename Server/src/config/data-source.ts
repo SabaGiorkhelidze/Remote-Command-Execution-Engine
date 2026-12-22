@@ -1,6 +1,7 @@
 import { DataSource } from 'typeorm';
 import { CommandExecutionLog } from '../Entity/CommandExecutionLog';
 import { User } from '../Entity/User';
+import { Server } from '../Entity/Server';
 import * as dotenv from 'dotenv';
 
 dotenv.config();
@@ -13,7 +14,7 @@ export const AppDataSource = new DataSource({
     username: process.env.DB_USERNAME,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_DATABASE,
-    entities: [CommandExecutionLog, User],
+    entities: [CommandExecutionLog, User, Server],
     synchronize: true,
     logging: false,
 });

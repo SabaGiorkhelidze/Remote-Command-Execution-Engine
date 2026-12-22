@@ -3,6 +3,10 @@ import Docker from "dockerode";
 import { AppDataSource } from "./config/data-source";
 import { CommandExecutionLog } from "./Entity/CommandExecutionLog";
 import { User } from "./Entity/User";
+import { Server } from "./Entity/Server";
+
+import { ServerService } from "./modules/Servers/server.service";
+import { ServerController } from "./modules/Servers/server.controller";
 
 import { UserService } from "./modules/User/user.service";
 import { AuthController } from "./modules/Auth/auth.controller";
@@ -30,7 +34,10 @@ export const userController = new UserController(userService);
 const historyService = new HistoryService(AppDataSource.getRepository(CommandExecutionLog));
 export const historyController = new HistoryController(historyService);
 
-const commandService = new CommandService(historyService);
+const serverService = new ServerService(AppDataSource.getRepository(Server));
+export const serverController = new ServerController(serverService);
+
+const commandService = new CommandService(historyService, serverService);
 export const commandController = new CommandController(commandService);
 
 const dockerService = new DockerService(new Docker());
