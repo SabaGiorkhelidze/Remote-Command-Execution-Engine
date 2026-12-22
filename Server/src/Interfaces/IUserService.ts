@@ -1,0 +1,23 @@
+import { AuthUser, Role } from "../types/auth";
+
+/** A user as it may appear in an API response (never contains passwordHash). */
+export interface PublicUser {
+  id: number;
+  username: string;
+  email: string | null;
+  role: Role;
+}
+
+export interface CreateUserInput {
+  username: string;
+  password: string;
+  role?: Role;
+  email?: string | null;
+}
+
+export interface IUserService {
+  /** Returns the identity on a correct username/password pair, otherwise null. */
+  authenticate(username: string, password: string): Promise<AuthUser | null>;
+  findByUsername(username: string): Promise<PublicUser | null>;
+  createUser(input: CreateUserInput): Promise<PublicUser>;
+}

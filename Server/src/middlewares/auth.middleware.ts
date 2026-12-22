@@ -1,28 +1,44 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
+import "../types/express";
+import { getJwtSecret } from "../config/env";
+import { AuthUser, isRole } from "../types/auth";
 
-const JWT_SECRET = process.env.JWT_SECRET as string;
-console.log("JWT_SECRET:", JWT_SECRET);
+function toAuthUser(payload: string | jwt.JwtPayload): AuthUser | null {
+  if (typeof payload === "string") return null;
+  const { userId, username, role } = payload;
+  if (typeof userId !== "number" || typeof username !== "string" || !isRole(role)) {
+    return null;
+  }
+  return { userId, username, role };
+}
 
-export const authMiddleware = (
-  request: Request,
-  response: Response,
-  next: NextFunction
-): void => {
-  const authHeaders = request.headers.authorization;
+/**
+ * verify(token): 400 when the header is missing or malformed,
+ * 401 when the token is invalid, expired, or signed with another algorithm.
+ */
+export const authMiddleware = (request: Request, response: Response, next: NextFunction): void => {
+  const authHeader = request.headers.authorization;
 
-  if (!authHeaders || !authHeaders.startsWith("Bearer ")) {
-    response.status(400).json({ error: "Missing or altered token" });
+  if (!authHeader || !authHeader.startsWith("Bearer ") || !authHeader.slice(7).trim()) {
+    response.status(400).json({ error: "Missing or malformed Authorization header" });
     return;
   }
 
-  const token = authHeaders.split(" ")[1];
+  const token = authHeader.slice(7).trim();
 
-  if (token !== JWT_SECRET) {
+  let user: AuthUser | null;
+  try {
+    user = toAuthUser(jwt.verify(token, getJwtSecret(), { algorithms: ["HS256"] }));
+  } catch {
+    user = null;
+  }
+
+  if (!user) {
     response.status(401).json({ error: "Invalid or expired token" });
     return;
   }
 
-  (request as any).user = {};
+  request.user = user;
   next();
 };

@@ -1,13 +1,14 @@
-import dotenv from 'dotenv';
+import 'reflect-metadata';
+import { assertRequiredEnv } from './src/config/env';
 import app from './src/app';
-import express from 'express';
-
 import { AppDataSource } from './src/config/data-source';
-import { generateToken } from './src/middlewares/token.middleware';
 
-
-app.use(express.json())
-
+try {
+  assertRequiredEnv();
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
 
 AppDataSource.initialize()
   .then(() => {
