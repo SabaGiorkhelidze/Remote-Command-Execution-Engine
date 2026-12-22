@@ -16,7 +16,8 @@ There is one commit per numbered section of the spec. All are on `main`, on top 
 | 8 Security hygiene | `aa131e8` chore(security): env-based DB credentials, rate limits, auth rejection logs |
 | 9 Docker logs (UC6) | `0881fba` feat(docker): GET /api/docker/containers/:id/logs?tail=100 (UC6) |
 | 10 Tests | `bcca0ee` test: Jest + ts-jest + supertest suite named after the model |
-| 11 Report | this file |
+| 11 Report | `078709c` docs: implementation report |
+| 12 Web panel | `d81e526` feat(api): CORS and read-only lookups for the web panel · `c452d23` feat(client): React + Vite web panel · plus the commit that adds this section, the README and the screenshots |
 
 ---
 
@@ -42,7 +43,7 @@ There is one commit per numbered section of the spec. All are on `main`, on top 
 | **I2 append-only** | `history.service.ts` | `saveHistory` uses `repo.insert` only. No code path or endpoint updates or deletes log rows. Tested in `I2`. |
 | **o = (stdout, stderr, exitCode)** | `types/types.ts`, `Interfaces/ICommandService.ts` | `ExecutionResult = { stdout, stderr, exitCode: number \| null, durationMs, truncated, error? }`, where `success ⇔ exitCode === 0`. The new interface is `executeRemoteCommand(user, serverId, command)`. |
 | ssh2 behind an interface | `Interfaces/ISshExecutor.ts`, `modules/Command/ssh2.executor.ts`, `container.ts` | `ISshExecutor.run(target, command, opts)` has one real implementation, `Ssh2Executor`, which is injected in `container.ts`. Tests inject a fake executor or a fake ssh2 `Client`. |
-| Response rules | `command.controller.ts` | Success: 200 `{ success: true, stdout, exitCode, durationMs }`. Failure: 500 `{ success: false, stderr \| error, exitCode, durationMs }`. |
+| Response rules | `command.controller.ts` | Success: 200 `{ success: true, stdout, exitCode, durationMs, truncated }`. Failure: 500 `{ success: false, stderr \| error, exitCode, durationMs, truncated }`. (`truncated` was added for the web panel in section 12.) |
 | **I1 one row, before the response** | `command.service.ts` | The log row is written after the run, outside the ssh2 callbacks, and awaited before the controller responds. That holds for every outcome: exit 0, non-zero exit, connection error, timeout, unreadable key. |
 | **I1 fail-closed** | `command.service.ts`, `command.controller.ts`, `utils/errors.ts` | If `saveHistory` throws, the service raises `AuditLogError` and the response is 500 `{ error: "Audit log write failed" }`, without the output. `Ssh2Executor` settles exactly once on every path, so the old hang (a throw inside the stream `close` handler) can no longer happen. |
 | **I3** | `command.service.ts` | `output` is stdout on success. On failure it is stderr, or the error text: `Command failed with exit code N`, `SSH connection error: …`, `timeout after Xms`, `SSH key could not be loaded`. |
@@ -56,25 +57,33 @@ There is one commit per numbered section of the spec. All are on `main`, on top 
 | Auth rejection log | `utils/logger.ts`, `auth.middleware.ts`, `role.middleware.ts`, `auth.controller.ts` | Each rejection (400, 401 or 403) writes a JSON line with `status`, `reason`, `ip`, `method` and `route` (without the query string), plus `userId` when known. The token is never logged. |
 | **UC6 container logs** | `modules/docker/docker.service.ts`, `docker.controller.ts`, `docker.route.ts`, `Interfaces/IDockerService.ts`, `utils/dockerLogs.ts` | `GET /api/docker/containers/:id/logs?tail=100` calls dockerode `container.logs({ stdout, stderr, timestamps: true, tail, follow: false })`. Output from non-TTY containers is demultiplexed. Roles: operator and admin. |
 | Testability (DI) | `app.ts`, `container.ts`, all `*.route.ts`, `server.ts` | `createApp(controllers)`, `createXRouter(controller)` and `buildContainer(dataSource)`. The app is built after `AppDataSource.initialize()`. |
-| Tests | `Server/jest.config.js`, `Server/tests/**` | 92 tests in 8 suites, named after the model (§4). |
+| Tests | `Server/jest.config.js`, `Server/tests/**` | 104 tests in 9 suites, named after the model (§4). |
+| CORS (section 12) | `config/cors.ts`, `app.ts`, `server.ts`, `.env.example` | `cors` middleware, origins from `CLIENT_ORIGIN` (comma-separated). The dev default is `http://localhost:5173`. With `NODE_ENV=production`, the server refuses to start if `CLIENT_ORIGIN` is missing or `*`. |
+| Lookups for the panel (section 12) | `modules/Servers/*`, `modules/User/*`, `modules/Command/*`, `Interfaces/IServerService.ts`, `Interfaces/IUserService.ts` | `GET /api/servers/active` and `GET /api/users/options` (all roles) and `GET /api/ssh/allowed-commands` (operator, admin). See §7 for why. |
+| Web panel (section 12) | `Client/**` | React + TypeScript + Vite panel (§7). |
 
 ---
 
 ## 2. Final API
+
+CORS: only the origins in `CLIENT_ORIGIN` receive CORS headers (see §1).
 
 Every route except `POST /api/auth/login` requires `Authorization: Bearer <JWT>`. A missing or malformed header returns **400**; an invalid or expired token returns **401**; a role that is not permitted returns **403**.
 
 | Method | Path | Roles | Request body / query | Response codes |
 |---|---|---|---|---|
 | POST | `/api/auth/login` | public (10 req/min/IP) | `{ username, password }` | 200 `{ token }` · 400 missing fields · 401 bad credentials · 429 · 500 |
+| GET | `/api/users/options` | viewer, operator, admin | – | 200 `{ users: [{ id, username }] }` · 400 · 401 · 500 |
 | GET | `/api/users` | admin | – | 200 `{ users: [{ id, username, email, role }] }` · 400 · 401 · 403 · 500 |
 | POST | `/api/users` | admin | `{ username, password, role?, email? }` | 201 `{ user }` · 400 · 401 · 403 · 409 username taken · 500 |
 | PATCH | `/api/users/:id` | admin | `{ role?, password?, email? }` | 200 `{ user }` · 400 · 401 · 403 · 404 · 500 |
+| GET | `/api/servers/active` | viewer, operator, admin | – | 200 `{ servers: [{ id, name, host }] }` (active only, never keyRef) · 400 · 401 · 500 |
 | GET | `/api/servers` | admin | – | 200 `{ servers: [{ id, name, host, port, sshUser, isActive }] }` · 400 · 401 · 403 · 500 |
 | POST | `/api/servers` | admin | `{ name, host, port?=22, sshUser, keyRef }` | 201 `{ server }` (no keyRef) · 400 · 401 · 403 · 409 name taken · 500 |
 | PATCH | `/api/servers/:id` | admin | `{ name?, host?, port?, sshUser?, keyRef?, isActive? }` | 200 `{ server }` · 400 · 401 · 403 · 404 · 409 · 500 |
 | DELETE | `/api/servers/:id` | admin | – | 200 `{ server }` with `isActive: false` (soft delete) · 400 · 401 · 403 · 404 · 500 |
-| POST | `/api/ssh/execute-command` | operator (allow-list), admin (any command); 30 req/min/user | `{ serverId, command }` | 200 `{ success: true, stdout, exitCode, durationMs }` · 400 empty command / invalid serverId · 401 · 403 role or command not permitted · 404 unknown or inactive server · 429 · 500 `{ success: false, stderr, exitCode, durationMs }` (non-zero exit) · 500 `{ success: false, error, exitCode: null, durationMs }` (connection error, timeout, unreadable key) · 500 `{ error: "Audit log write failed" }` · 500 `{ success: false, error: "Command execution failed" }` (unexpected error before the run, e.g. DB down while looking up the server) |
+| POST | `/api/ssh/execute-command` | operator (allow-list), admin (any command); 30 req/min/user | `{ serverId, command }` | 200 `{ success: true, stdout, exitCode, durationMs, truncated }` · 400 empty command / invalid serverId · 401 · 403 role or command not permitted · 404 unknown or inactive server · 429 · 500 `{ success: false, stderr, exitCode, durationMs, truncated }` (non-zero exit) · 500 `{ success: false, error, exitCode: null, durationMs, truncated }` (connection error, timeout, unreadable key) · 500 `{ error: "Audit log write failed" }` · 500 `{ success: false, error: "Command execution failed" }` (unexpected error before the run, e.g. DB down while looking up the server) |
+| GET | `/api/ssh/allowed-commands` | operator, admin | – | 200 `{ patterns: string[] }` (regex sources of the allow-list) · 400 · 401 · 403 |
 | GET | `/api/getCommandHistory` | viewer, operator, admin | `?page=1&limit=20` (max 100), `?userId=`, `?serverId=`, `?success=true\|false`, `?from=`, `?to=` (ISO dates) | 200 `{ history: [{ id, command, output, exitCode, success, startedAt, durationMs, truncated, user: { id, username }, server: { id, name, host } }], page, limit, total }` · 400 invalid query · 401 · 500 |
 | GET | `/api/git/gitRepos?user=&repo=` | viewer, operator, admin | query | 200 · 400 missing `user` · 401 · 404 repo not found · 500 |
 | GET | `/api/docker/get-containers` | viewer, operator, admin | – | 200 `{ success, listOfContainers }` · 400 · 401 · 500 |
@@ -141,7 +150,7 @@ Foreign keys: `userId → User(id)`, `serverId → Server(id)`, both `ON DELETE 
 
 PASS tests/schema.test.ts
   schema: Command_Execution_LOGS
-    √ schema: columns and types match the model (7 ms)
+    √ schema: columns and types match the model (14 ms)
     √ schema: user and server are NOT NULL many-to-one FKs on userId / serverId
     √ schema: indexes on startedAt, userId, serverId (1 ms)
   schema: User and Server
@@ -150,137 +159,154 @@ PASS tests/schema.test.ts
 
 PASS tests/docker-logs.test.ts
   UC6: container logs
-    √ UC6: demultiplexes stdout + stderr frames in order (6 ms)
-    √ UC6: DockerService asks dockerode for the last N lines of stdout+stderr with timestamps (1 ms)
-    √ UC6: TTY containers are returned as raw lines (1 ms)
-    √ UC6: GET /api/docker/containers/:id/logs?tail=N (50 ms)
+    √ UC6: demultiplexes stdout + stderr frames in order (11 ms)
+    √ UC6: DockerService asks dockerode for the last N lines of stdout+stderr with timestamps (2 ms)
+    √ UC6: TTY containers are returned as raw lines
+    √ UC6: GET /api/docker/containers/:id/logs?tail=N (56 ms)
+
+PASS tests/web-panel-api.test.ts
+  web panel: lookup endpoints
+    √ GET /api/servers/active -> active servers as { id, name, host } only (49 ms)
+    √ GET /api/users/options -> { id, username } only (7 ms)
+    √ GET /api/ssh/allowed-commands -> the allow-list regex sources (5 ms)
+    √ lookup endpoints fail with 500 on service errors (7 ms)
+  web panel: CORS (CLIENT_ORIGIN)
+    √ CORS: dev default is the Vite dev server
+    √ CORS: CLIENT_ORIGIN accepts a comma-separated list
+    √ CORS: production requires CLIENT_ORIGIN and refuses the wildcard (5 ms)
+    √ CORS: the allowed origin gets CORS headers (incl. preflight with Authorization), others do not (5 ms)
+    √ CORS: a wildcard (dev only) reflects the request origin (3 ms)
 
 PASS tests/history.test.ts
   history: GET /api/getCommandHistory
-    √ history: default page 1, limit 20, newest first, with total (39 ms)
+    √ history: default page 1, limit 20, newest first, with total (49 ms)
     √ history: page 2 continues where page 1 ended (6 ms)
-    √ history: limit is capped at 100 (6 ms)
-    √ history: filters by userId, serverId, success and time range (17 ms)
+    √ history: limit is capped at 100 (7 ms)
+    √ history: filters by userId, serverId, success and time range (20 ms)
     √ history: rows carry user {id, username} and server {id, name, host} only (5 ms)
     √ history: startedAt is stored and returned in UTC without any shift (4 ms)
     √ history: invalid query values -> 400 (16 ms)
-    √ history: service failure -> 500 (4 ms)
-    √ history: parseHistoryQuery ignores repeated (array) params
+    √ history: service failure -> 500 (3 ms)
+    √ history: parseHistoryQuery ignores repeated (array) params (1 ms)
   I2: log rows are append-only
-    √ I2: the only write is INSERT; no update/delete route exists for history (21 ms)
+    √ I2: the only write is INSERT; no update/delete route exists for history (20 ms)
 
 PASS tests/auth.test.ts
   auth: verify(token)
     √ auth: no token -> 400 (42 ms)
-    √ auth: malformed Authorization header -> 400 (11 ms)
-    √ auth: token signed with another secret -> 401 (6 ms)
-    √ auth: expired token -> 401 (4 ms)
-    √ auth: garbage token and the raw JWT_SECRET used as a token -> 401 (6 ms)
-    √ auth: unsigned (alg none) or other-algorithm token -> 401 (5 ms)
-    √ auth: valid token with an unknown role in the payload -> 401 (3 ms)
-    √ auth: valid token -> passes (5 ms)
-    √ auth: every non-login route requires a token (21 ms)
-    √ auth: rejected attempts are logged with ip, route and reason, never with the token (16 ms)
+    √ auth: malformed Authorization header -> 400 (12 ms)
+    √ auth: token signed with another secret -> 401 (7 ms)
+    √ auth: expired token -> 401 (5 ms)
+    √ auth: garbage token and the raw JWT_SECRET used as a token -> 401 (7 ms)
+    √ auth: unsigned (alg none) or other-algorithm token -> 401 (7 ms)
+    √ auth: valid token with an unknown role in the payload -> 401 (4 ms)
+    √ auth: valid token -> passes (4 ms)
+    √ auth: every non-login route requires a token (24 ms)
+    √ auth: rejected attempts are logged with ip, route and reason, never with the token (17 ms)
     √ auth: expired token is logged with reason 'token expired' (4 ms)
   auth: POST /api/auth/login
-    √ auth: correct credentials -> 200 { token } (HS256, 1h, with role) (7 ms)
-    √ auth: wrong password or unknown user -> 401 (48 ms)
+    √ auth: correct credentials -> 200 { token } (HS256, 1h, with role) (6 ms)
+    √ auth: wrong password or unknown user -> 401 (49 ms)
     √ auth: missing username or password -> 400 (9 ms)
-    √ auth: login is rate limited to 10 requests per minute per IP (18 ms)
+    √ auth: login is rate limited to 10 requests per minute per IP (16 ms)
   auth: startup
     √ auth: fails fast when JWT_SECRET is missing (5 ms)
 
 PASS tests/ssh2.executor.test.ts
   Ssh2Executor: result o = (stdout, stderr, exitCode)
-    √ collects stdout/stderr, takes the exit code, ends the connection (12 ms)
-    √ reports a non-zero exit code (from the close event as fallback) (1 ms)
-    √ connection error -> SshConnectionError and end() (1 ms)
-    √ exec error -> SshConnectionError and end()
+    √ collects stdout/stderr, takes the exit code, ends the connection (7 ms)
+    √ reports a non-zero exit code (from the close event as fallback) (2 ms)
+    √ connection error -> SshConnectionError and end()
+    √ exec error -> SshConnectionError and end() (1 ms)
     √ connection closed before the command finished -> SshConnectionError
     √ late events after settling are ignored (no double settle, no throw)
   timeout (COMMAND_TIMEOUT_MS)
-    √ timeout: a command that never finishes is cut off; channel and connection are closed (60 ms)
-    √ timeout: also applies while connecting (host never answers) (34 ms)
-    √ timeout: end-to-end -> 500, row logged with success=false, exitCode=null, output='timeout after Xms' (129 ms)
+    √ timeout: a command that never finishes is cut off; channel and connection are closed (55 ms)
+    √ timeout: also applies while connecting (host never answers) (32 ms)
+    √ timeout: end-to-end -> 500, row logged with success=false, exitCode=null, output='timeout after Xms' (119 ms)
     √ timeout: COMMAND_TIMEOUT_MS / MAX_OUTPUT_BYTES env with defaults 30000 / 1 MB
   truncation (MAX_OUTPUT_BYTES)
-    √ truncation: stops appending at the limit per stream, sets truncated, keeps running until close (14 ms)
+    √ truncation: stops appending at the limit per stream, sets truncated, keeps running until close (15 ms)
     √ truncation: stderr over the limit also sets truncated
     √ truncation: output exactly at the limit is not truncated
-    √ truncation: end-to-end -> truncated=true stored in the log row (25 ms)
-
-PASS tests/servers-users.test.ts
-  Server registry (admin)
-    √ servers: create -> 201 with defaults, no keyRef; duplicate name -> 409 (57 ms)
-    √ servers: validation -> 400 (19 ms)
-    √ servers: list and patch (11 ms)
-    √ servers: DELETE is a soft delete; executing on an inactive server -> 404, no log row (32 ms)
-    √ servers: unknown serverId -> 404; missing / invalid serverId -> 400 (8 ms)
-    √ servers: the ssh2 target is built from the Server row and the key file is read per request (25 ms)
-    √ servers: unexpected service failure -> 500 without details (6 ms)
-  User management (admin)
-    √ users: create, list, update role/password; never returns passwordHash (234 ms)
-    √ users: validation, conflicts and not found (15 ms)
-    √ users: default role is viewer (46 ms)
+    √ truncation: end-to-end -> truncated=true stored in the log row (34 ms)
 
 PASS tests/invariants.test.ts
   I1: exactly one log row per authorised request, written before the response
-    √ I1: success (exit 0) -> saveHistory called exactly once, before the response (77 ms)
+    √ I1: success (exit 0) -> saveHistory called exactly once, before the response (78 ms)
     √ I1: non-zero exit -> saveHistory called exactly once, before the response (26 ms)
-    √ I1: connection error -> saveHistory called exactly once, before the response (24 ms)
-    √ I1: timeout -> saveHistory called exactly once, before the response (23 ms)
+    √ I1: connection error -> saveHistory called exactly once, before the response (28 ms)
+    √ I1: timeout -> saveHistory called exactly once, before the response (24 ms)
     √ I1: a request rejected before permission (403) writes no log row (5 ms)
-    √ I1: unreadable key file is logged as a failure (one row, before the response) (24 ms)
+    √ I1: unreadable key file is logged as a failure (one row, before the response) (22 ms)
   I1-fail-closed: a failed log write never returns command output
-    √ I1-fail-closed: saveHistory throws -> 500 'Audit log write failed', no stdout, no hang (24 ms)
-    √ I1-fail-closed: saveHistory throws after a failed command -> still 500 and settles (24 ms)
-    √ I1-fail-closed: with the real Ssh2Executor the request settles when saveHistory throws inside the close path (23 ms)
+    √ I1-fail-closed: saveHistory throws -> 500 'Audit log write failed', no stdout, no hang (21 ms)
+    √ I1-fail-closed: saveHistory throws after a failed command -> still 500 and settles (23 ms)
+    √ I1-fail-closed: with the real Ssh2Executor the request settles when saveHistory throws inside the close path (24 ms)
   I3: stored output is stdout on success, stderr / error text on failure
-    √ I3: success -> output = stdout (and response carries stdout) (24 ms)
+    √ I3: success -> output = stdout (and response carries stdout) (29 ms)
     √ I3: non-zero exit -> output = stderr (24 ms)
-    √ I3: non-zero exit with empty stderr -> output = error text (24 ms)
-    √ I3: connection error -> output = error text, exitCode null (23 ms)
+    √ I3: non-zero exit with empty stderr -> output = error text (23 ms)
+    √ I3: connection error -> output = error text, exitCode null (24 ms)
   I4: history is returned newest first
     √ I4: rows inserted out of order come back ordered by startedAt DESC (5 ms)
-    √ I4: rows written by real executions come back newest first (35 ms)
+    √ I4: rows written by real executions come back newest first (34 ms)
   I5: keyRef, key content and JWT_SECRET never leak
     √ I5: responses, log rows and console output never contain keyRef, key content or JWT_SECRET (19 ms)
+
+PASS tests/servers-users.test.ts
+  Server registry (admin)
+    √ servers: create -> 201 with defaults, no keyRef; duplicate name -> 409 (63 ms)
+    √ servers: validation -> 400 (24 ms)
+    √ servers: list and patch (9 ms)
+    √ servers: DELETE is a soft delete; executing on an inactive server -> 404, no log row (33 ms)
+    √ servers: unknown serverId -> 404; missing / invalid serverId -> 400 (8 ms)
+    √ servers: the ssh2 target is built from the Server row and the key file is read per request (29 ms)
+    √ servers: unexpected service failure -> 500 without details (6 ms)
+  User management (admin)
+    √ users: create, list, update role/password; never returns passwordHash (230 ms)
+    √ users: validation, conflicts and not found (15 ms)
+    √ users: default role is viewer (46 ms)
 
 PASS tests/rbac.test.ts
   RBAC: permit(role, command)
     √ RBAC: viewer -> 403 on execute (even an allow-listed command) (54 ms)
-    √ RBAC: operator -> 403 on a command outside the allow-list (24 ms)
-    √ RBAC: operator -> allowed on 'df -h' (26 ms)
-    √ RBAC: admin -> any command is allowed (61 ms)
-    √ RBAC: empty command -> 400 (checked before the role) (14 ms)
-    √ RBAC: allow-list table (1 ms)
+    √ RBAC: operator -> 403 on a command outside the allow-list (26 ms)
+    √ RBAC: operator -> allowed on 'df -h' (40 ms)
+    √ RBAC: admin -> any command is allowed (71 ms)
+    √ RBAC: empty command -> 400 (checked before the role) (12 ms)
+    √ RBAC: allow-list table
   RBAC: permission matrix
     √ RBAC: GET history (10 ms)
-    √ RBAC: GET git repos (9 ms)
-    √ RBAC: GET docker containers (8 ms)
-    √ RBAC: GET docker container by id (9 ms)
-    √ RBAC: GET docker container logs (7 ms)
-    √ RBAC: POST start docker container (9 ms)
-    √ RBAC: GET servers (9 ms)
-    √ RBAC: POST servers (11 ms)
-    √ RBAC: GET users (10 ms)
-    √ RBAC: POST users (58 ms)
-    √ RBAC: execute is rate limited to 30 requests per minute per user (678 ms)
+    √ RBAC: GET git repos (10 ms)
+    √ RBAC: GET docker containers (10 ms)
+    √ RBAC: GET docker container by id (8 ms)
+    √ RBAC: GET docker container logs (9 ms)
+    √ RBAC: POST start docker container (8 ms)
+    √ RBAC: GET servers (8 ms)
+    √ RBAC: POST servers (10 ms)
+    √ RBAC: GET users (8 ms)
+    √ RBAC: GET active servers (picker) (15 ms)
+    √ RBAC: GET user options (picker) (10 ms)
+    √ RBAC: GET allowed commands (9 ms)
+    √ RBAC: POST users (54 ms)
+    √ RBAC: execute is rate limited to 30 requests per minute per user (637 ms)
 
 --------------------------|---------|----------|---------|---------|-------------------
 File                      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
 --------------------------|---------|----------|---------|---------|-------------------
-All files                 |   84.32 |    83.14 |   81.81 |   84.78 |                   
- src                      |   43.18 |      100 |      50 |   43.18 |                   
+All files                 |   84.96 |    83.74 |   83.11 |   85.39 |                   
+ src                      |   45.65 |      100 |      50 |   45.65 |                   
   app.ts                  |     100 |      100 |     100 |     100 |                   
   container.ts            |       0 |      100 |       0 |       0 | 1-32              
  src/Entity               |   89.13 |      100 |       0 |    92.1 |                   
   CommandExecutionLog.ts  |   85.71 |      100 |       0 |   88.88 | 14,22             
   Server.ts               |     100 |      100 |     100 |     100 |                   
   User.ts                 |   85.71 |      100 |       0 |    90.9 | 23                
- src/config               |   57.57 |    35.71 |   83.33 |   58.06 |                   
+ src/config               |   69.56 |    62.96 |   88.88 |   70.45 |                   
   SSHConfig.ts            |       0 |        0 |       0 |       0 | 1-13              
   allowedCommands.ts      |     100 |      100 |     100 |     100 |                   
+  cors.ts                 |     100 |     92.3 |     100 |     100 | 11                
   data-source.ts          |       0 |      100 |     100 |       0 | 1-10              
   env.ts                  |   94.73 |    83.33 |     100 |     100 | 22                
  src/middlewares          |   98.59 |    80.64 |     100 |     100 |                   
@@ -291,8 +317,8 @@ All files                 |   84.32 |    83.14 |   81.81 |   84.78 |
  src/modules/Auth         |      92 |       80 |     100 |      92 |                   
   auth.controller.ts      |   89.47 |       80 |     100 |   89.47 | 27-28             
   auth.route.ts           |     100 |      100 |     100 |     100 |                   
- src/modules/Command      |   92.96 |       75 |   96.42 |   92.85 |                   
-  command.controller.ts   |    86.2 |       80 |     100 |    86.2 | 12-13,20-21       
+ src/modules/Command      |   93.23 |       75 |   96.66 |    93.1 |                   
+  command.controller.ts   |   87.87 |       80 |     100 |    87.5 | 18-19,26-27       
   command.route.ts        |     100 |      100 |     100 |     100 |                   
   command.service.ts      |   97.22 |    77.77 |     100 |   96.87 | 16                
   ssh2.executor.ts        |   92.72 |    66.66 |   94.44 |   93.02 | 43-44,84          
@@ -301,14 +327,14 @@ All files                 |   84.32 |    83.14 |   81.81 |   84.78 |
   history.query.ts        |     100 |      100 |     100 |     100 |                   
   history.route.ts        |     100 |      100 |     100 |     100 |                   
   history.service.ts      |     100 |      100 |     100 |     100 |                   
- src/modules/Servers      |   98.21 |       94 |     100 |   98.05 |                   
-  server.controller.ts    |   96.87 |    91.66 |     100 |   96.82 | 99,109            
+ src/modules/Servers      |   98.33 |       94 |     100 |   98.18 |                   
+  server.controller.ts    |   97.05 |    91.66 |     100 |   97.01 | 107,117           
   server.route.ts         |     100 |      100 |     100 |     100 |                   
   server.service.ts       |     100 |      100 |     100 |     100 |                   
- src/modules/User         |   94.94 |    91.83 |   92.85 |   94.73 |                   
-  user.controller.ts      |   94.73 |    93.54 |     100 |   94.73 | 23,50,92          
+ src/modules/User         |   95.32 |    91.83 |   94.11 |   95.09 |                   
+  user.controller.ts      |   95.08 |    93.54 |     100 |   95.08 | 23,58,100         
   user.route.ts           |     100 |      100 |     100 |     100 |                   
-  user.service.ts         |   93.75 |    88.88 |   85.71 |   92.85 | 32-33             
+  user.service.ts         |   94.28 |    88.88 |   88.88 |   93.33 | 32-33             
  src/modules/docker       |   74.02 |    84.61 |   66.66 |   77.02 |                   
   docker.controller.ts    |   85.36 |      100 |     100 |   85.36 | 25-26,35-36,73-74 
   docker.route.ts         |     100 |      100 |     100 |     100 |                   
@@ -331,15 +357,15 @@ All files                 |   84.32 |    83.14 |   81.81 |   84.78 |
 --------------------------|---------|----------|---------|---------|-------------------
 
 =============================== Coverage summary ===============================
-Statements   : 84.32% ( 721/855 )
-Branches     : 83.14% ( 222/267 )
-Functions    : 81.81% ( 117/143 )
-Lines        : 84.78% ( 663/782 )
+Statements   : 84.96% ( 757/891 )
+Branches     : 83.74% ( 237/283 )
+Functions    : 83.11% ( 128/154 )
+Lines        : 85.39% ( 696/815 )
 ================================================================================
-Test Suites: 8 passed, 8 total
-Tests:       92 passed, 92 total
+Test Suites: 9 passed, 9 total
+Tests:       104 passed, 104 total
 Snapshots:   0 total
-Time:        6.536 s
+Time:        9.177 s
 Ran all test suites.
 ```
 
@@ -377,7 +403,7 @@ These timings show the overhead of the engine itself: a fresh TCP connection, SS
 The same run also checked these points end to end. All passed:
 
 - Response rules: 400, 401, 403, 404, 200 and 500 cases.
-- Response shape: `{success, stdout, exitCode, durationMs}`.
+- Response shape: `{success, stdout, exitCode, durationMs}` (as of that run; section 12 later added `truncated`).
 - Non-zero exit: `ls /does-not-exist` returned exit code 2 with stderr.
 - Timeout: `sleep 20` with `COMMAND_TIMEOUT_MS=3000` returned 500 `timeout after 3000ms` with `exitCode: null` and `durationMs 3002`.
 - Truncation: `seq 1 5000` with `MAX_OUTPUT_BYTES=2048` returned 2048 bytes and a row with `truncated = t`.
@@ -401,13 +427,15 @@ The same run also checked these points end to end. All passed:
 4. **Check order on execute.** An empty command returns 400 *before* the role check, following the order of the response rules. As a result, a viewer who sends an empty command gets 400, not 403.
 5. **Extra validation.** A missing or non-integer `serverId` returns 400. Server port must be 1–65535. Docker `tail` must be 1–10000, which caps memory use. Name conflicts on servers and users return 409.
 6. **Interface extensions.** `ExecutionResult` has an optional `error` field so the controller can tell `stderr` (the command ran) from `error` (it could not run or finish). `ISshExecutor.run` also returns `truncated`, takes `opts = { timeoutMs, maxOutputBytes }`, and rejects with `SshConnectionError` / `SshTimeoutError`.
-7. **`truncated` is not in the HTTP response.** It is only in the log row, as the spec's response shape has no such field. The client receives the shortened stdout.
+7. **`truncated` in the HTTP response.** Until section 12 it was only stored in the log row, because the spec's response shape had no such field. The web panel's "truncated" badge needs it, so section 12 added it to every execute response.
 8. **Output is stored untrimmed.** The old code called `.trim()`; I3 says "output = stdout", so it is now stored exactly as received.
 9. **What `durationMs` and `startedAt` measure.** Both start just before `connect` (after the key file has been read). If the key file cannot be read, a row is still written: `exitCode null`, `durationMs 0`, output `SSH key could not be loaded`.
 10. **Timeout scope.** `COMMAND_TIMEOUT_MS` covers connection setup plus execution; ssh2's `readyTimeout` is set to the same value.
 11. **History.** `limit > 100` is clamped to 100 rather than rejected. Other invalid query values return 400. The response shape changed from `{ history }` to `{ history, page, limit, total }`.
 12. **App wiring.** Route modules now export `createXRouter(controller)` factories instead of default routers. `app.ts` exports `createApp(controllers)`. `server.ts` builds the container after the DB is initialised and now exits with code 1 if initialisation fails.
 13. **Tooling.** `typescript` is pinned to `~5.9`; `npm install typescript` now pulls TS 7, which ts-jest and ts-node do not support. `ts-node` and `ts-node-dev`, which the scripts already used, are now devDependencies. New scripts: `test`, `typecheck`, `seed:admin`, `seed:server`. New env var: `SEED_SERVER_NAME`.
+
+14. **Lookup endpoints (section 12).** The panel spec asks for a server dropdown from `GET /api/servers` and a user filter. Both lists are admin-only under the section-2 matrix, so operators and viewers would get 403. Instead of opening the admin routes, three read-only endpoints were added: `GET /api/servers/active` (`{ id, name, host }` of active servers) and `GET /api/users/options` (`{ id, username }`), both for all roles, plus `GET /api/ssh/allowed-commands` (operator, admin) for the allow-list hint, so the client does not hard-code it. They expose nothing a viewer could not already see in history rows (user `{ id, username }`, server `{ id, name, host }`), but they do let a viewer list servers and users that do not yet appear in history. Remove them, or restrict them to operator and admin, if that is not acceptable.
 
 ### Interpretation of I1
 - I1 covers every request that passes auth, permission **and** resolves to an existing, active server. A request for an unknown or inactive server returns 404 **without** a row, because `serverId` is a NOT NULL FK and there is nothing valid to reference.
@@ -426,3 +454,72 @@ The same run also checked these points end to end. All passed:
   - `GET /api/docker/get-container/:id` returns 500, not 404, for an unknown id.
   - `src/config/entry.ts` is an empty file.
 - **Untested without infrastructure.** No unit test covers `container.ts`, `data-source.ts`, the seed scripts or `git.service.ts`. The DB-backed parts were exercised only in the manual end-to-end run in §5.
+
+---
+
+## 7. Frontend (web panel, `Client/`)
+
+React 19 + TypeScript + Vite 8, react-router 7, plain CSS and `fetch` (no UI library). The API base URL comes from `VITE_API_URL`. How to run it is in the root [README](README.md).
+
+### Auth and cross-cutting behaviour
+- **Login** calls `POST /api/auth/login`. The token is kept in memory (`api/client.ts`) and mirrored in **sessionStorage** (never localStorage), so it is gone when the tab closes. It is sent as `Authorization: Bearer <token>` on every call.
+- **Any 401** from the API logs the user out and returns to the login page with a "session expired" notice. A timer also logs out at the token's `exp`.
+- **The header** shows the username, a role badge and a Log out button. Username and role are read from the JWT payload, for display only; the API verifies every request.
+- **Navigation** is filtered by role (`nav.ts`), and role-only routes redirect. This is only a convenience: the API's 403 is the real enforcement.
+- **Errors** for 400, 403, 404, 409, 429 and 500, and network failures, are turned into readable messages (`describeError`).
+
+### Pages and the API endpoints they use
+
+| Page | Roles | Endpoints |
+|---|---|---|
+| Login | public | `POST /api/auth/login` |
+| Run command | operator, admin | `GET /api/servers/active` (picker), `GET /api/ssh/allowed-commands` (operator hint), `POST /api/ssh/execute-command` |
+| History | all | `GET /api/getCommandHistory` (`page`, `limit`, `serverId`, `userId`, `success`, `from`, `to`), `GET /api/users/options`, `GET /api/servers/active` (operator/viewer) or `GET /api/servers` (admin, so inactive servers are included) |
+| Docker | all (logs and start form: operator, admin) | `GET /api/docker/get-containers`, `GET /api/docker/get-container/:id`, `GET /api/docker/containers/:id/logs?tail=N`, `POST /api/docker/start-container` |
+| Servers | admin | `GET /api/servers`, `POST /api/servers`, `PATCH /api/servers/:id` (edit, reactivate), `DELETE /api/servers/:id` (deactivate) |
+
+What each page shows:
+- **Run command:** stdout, stderr or error text in monospace blocks, plus the success/failed badge, exit code, `durationMs` and a "truncated" badge. A 500 that carries a result (non-zero exit, timeout, connection error) is shown as a failed result, not as a generic error.
+- **History:** times are converted from UTC to the browser's time zone, which is named in the subtitle. The `datetime-local` filters are interpreted as local time and sent as ISO UTC. Clicking a row expands the full output.
+- **Servers:** `keyRef` is write-only. It is required when adding a server; when editing, the field starts empty ("unchanged") and is only sent if a new path is typed. It is never shown, and the API never returns it.
+
+### Screenshots
+
+The screenshots are in `docs/screenshots/` and were taken with headless Microsoft Edge (Playwright) against the real stack described in §5: a local throwaway Postgres container and an OpenSSH container. The demo data (users `nino.operator` / `giorgi.viewer`, servers `lab-ssh-01/02`, an inactive `legacy-box`) was created through the API for the screenshots.
+
+| | |
+|---|---|
+| ![Run command (operator)](docs/screenshots/run-command.png) | ![History, failed filter, expanded row](docs/screenshots/history.png) |
+| **Run command** as an operator: allow-list hint, `df -h` result with exit code and duration | **History** as admin, filtered to failed runs, one row expanded; local time zone shown |
+| ![Docker details and logs](docs/screenshots/docker-logs.png) | ![Servers, edit form](docs/screenshots/servers.png) |
+| **Docker** container details and logs viewer. Cropped to these two panels, because the container list on the demo machine also showed unrelated containers. | **Servers** (admin) with the edit form open: the key path field is empty ("unchanged"); one inactive server |
+
+### Browser verification
+
+These checks ran in the same headless Edge session against the real API, plus a Postgres and an SSH container. **All 28 passed:**
+- An unauthenticated visit redirects to /login; a bad password shows "Invalid username or password".
+- **Viewer:** lands on History; the navigation shows History and Docker only; /run and /servers redirect away; the header shows username and role.
+- **Token storage:** the token is in sessionStorage and localStorage is empty; logout clears it.
+- **Operator:**
+  - lands on Run command, with navigation Run command, History, Docker;
+  - the allow-list hint shows 7 patterns;
+  - `rm -rf /tmp/x` gives a "Not allowed" (403) message;
+  - `df -h` shows a success result with exit code and duration;
+  - `ls /does-not-exist` shows stderr and exit code 2.
+- **401:** a tampered token in sessionStorage leads to an API 401, and the panel returns to login with the expiry notice.
+- **Admin:**
+  - sees all four pages;
+  - `seq 1 100000` shows the truncated badge;
+  - History shows rows in the local time zone, matching the API's UTC value converted in the browser;
+  - the `success=false` filter, row expansion and the server filter (which includes the inactive server) work.
+- **Docker:** details and logs render; the start-container form is shown to admin.
+- **Servers:** the edit form never pre-fills `keyRef`; the page HTML never contains the key path; an edit saves.
+
+The CORS setup was exercised by the same run: the panel on `:5173` called the API on another port with an `Authorization` header. The browser run found two bugs, now fixed:
+- **Docker page crash:** a real Docker daemon returned `ports: null` for one container, which crashed the page. The panel now handles a null `names` or `ports`.
+- **Layout:** long log lines widened the grid column.
+
+### Frontend limitations
+- There is no user-management page; the spec does not ask for one. Create operators and viewers with `POST /api/users` (see README).
+- The JWT is readable by any script on the page, as with any token stored in browser storage. An httpOnly-cookie session would need changes to the API's auth design.
+- No frontend unit tests. The panel was verified by the browser run above, which is a one-off script and not part of `npm test`.
