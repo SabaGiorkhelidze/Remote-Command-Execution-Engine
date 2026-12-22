@@ -1,10 +1,10 @@
 import { Router } from "express";
-import { gitController } from "../../container";
+import { GitController } from "./git.controller";
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { requireRole } from "../../middlewares/role.middleware";
 
-const gitRouter = Router();
-
-gitRouter.get('/gitRepos', authMiddleware, requireRole('viewer', 'operator', 'admin'), gitController.runGitService);
-
-export default gitRouter;
+export function createGitRouter(gitController: GitController): Router {
+  const gitRouter = Router();
+  gitRouter.get('/gitRepos', authMiddleware, requireRole('viewer', 'operator', 'admin'), gitController.runGitService);
+  return gitRouter;
+}

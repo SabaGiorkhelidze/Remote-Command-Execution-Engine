@@ -1,22 +1,42 @@
-import express from 'express';
-import commandRouter from './modules/Command/command.route';
-import gitRouter from './modules/git/git.route'
-import dockerRouter from './modules/docker/docker.route';
-import historyRouter from './modules/History/history.route';
-import authRouter from './modules/Auth/auth.route';
-import userRouter from './modules/User/user.route';
-import serverRouter from './modules/Servers/server.route';
+import express, { Express } from 'express';
+import { AuthController } from './modules/Auth/auth.controller';
+import { UserController } from './modules/User/user.controller';
+import { ServerController } from './modules/Servers/server.controller';
+import { CommandController } from './modules/Command/command.controller';
+import { HistoryController } from './modules/History/history.controller';
+import { GitController } from './modules/git/git.controller';
+import { DockerController } from './modules/docker/docker.controller';
+import { createAuthRouter } from './modules/Auth/auth.route';
+import { createUserRouter } from './modules/User/user.route';
+import { createServerRouter } from './modules/Servers/server.route';
+import { createCommandRouter } from './modules/Command/command.route';
+import { createHistoryRouter } from './modules/History/history.route';
+import { createGitRouter } from './modules/git/git.route';
+import { createDockerRouter } from './modules/docker/docker.route';
 
-const app = express();
+export interface AppControllers {
+  authController: AuthController;
+  userController: UserController;
+  serverController: ServerController;
+  commandController: CommandController;
+  historyController: HistoryController;
+  gitController: GitController;
+  dockerController: DockerController;
+}
 
-app.use(express.json());
+/** Builds the Express app from already-wired controllers (see container.ts; tests inject mocks). */
+export function createApp(controllers: AppControllers): Express {
+  const app = express();
 
-app.use('/api/auth', authRouter);
-app.use('/api/users', userRouter);
-app.use('/api/servers', serverRouter);
-app.use('/api/ssh', commandRouter);
-app.use('/api/getCommandHistory', historyRouter);
-app.use('/api/git', gitRouter)
-app.use('/api/docker', dockerRouter)
+  app.use(express.json());
 
-export default app;
+  app.use('/api/auth', createAuthRouter(controllers.authController));
+  app.use('/api/users', createUserRouter(controllers.userController));
+  app.use('/api/servers', createServerRouter(controllers.serverController));
+  app.use('/api/ssh', createCommandRouter(controllers.commandController));
+  app.use('/api/getCommandHistory', createHistoryRouter(controllers.historyController));
+  app.use('/api/git', createGitRouter(controllers.gitController));
+  app.use('/api/docker', createDockerRouter(controllers.dockerController));
+
+  return app;
+}
