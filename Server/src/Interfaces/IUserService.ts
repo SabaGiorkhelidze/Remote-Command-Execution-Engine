@@ -15,9 +15,18 @@ export interface CreateUserInput {
   email?: string | null;
 }
 
+export interface UpdateUserInput {
+  role?: Role;
+  password?: string;
+  email?: string | null;
+}
+
 export interface IUserService {
   /** Returns the identity on a correct username/password pair, otherwise null. */
   authenticate(username: string, password: string): Promise<AuthUser | null>;
   findByUsername(username: string): Promise<PublicUser | null>;
   createUser(input: CreateUserInput): Promise<PublicUser>;
+  listUsers(): Promise<PublicUser[]>;
+  /** Throws NotFoundError when the user does not exist. */
+  updateUser(id: number, input: UpdateUserInput): Promise<PublicUser>;
 }

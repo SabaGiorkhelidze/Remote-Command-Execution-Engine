@@ -1,10 +1,14 @@
 import { Router } from "express";
 import { dockerController } from "../../container";
+import { authMiddleware } from "../../middlewares/auth.middleware";
+import { requireRole } from "../../middlewares/role.middleware";
 
 const dockerRouter = Router();
 
-dockerRouter.post("/start-container", dockerController.startContainerController);
-dockerRouter.get('/get-containers', dockerController.getAllContainerController);
-dockerRouter.get('/get-container/:id', dockerController.getContainerByIdController);
+const anyRole = requireRole("viewer", "operator", "admin");
+
+dockerRouter.post("/start-container", authMiddleware, requireRole("operator", "admin"), dockerController.startContainerController);
+dockerRouter.get('/get-containers', authMiddleware, anyRole, dockerController.getAllContainerController);
+dockerRouter.get('/get-container/:id', authMiddleware, anyRole, dockerController.getContainerByIdController);
 
 export default dockerRouter;

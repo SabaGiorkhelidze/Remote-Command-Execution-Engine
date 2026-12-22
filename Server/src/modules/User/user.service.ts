@@ -2,7 +2,8 @@ import bcrypt from "bcryptjs";
 import { Repository } from "typeorm";
 import { User } from "../../Entity/User";
 import { AuthUser } from "../../types/auth";
-import { CreateUserInput, IUserService, PublicUser } from "../../Interfaces/IUserService";
+import { CreateUserInput, IUserService, PublicUser, UpdateUserInput } from "../../Interfaces/IUserService";
+import { ConflictError, NotFoundError } from "../../utils/errors";
 
 const BCRYPT_ROUNDS = 10;
 // Compared against when the username does not exist, so both paths cost one bcrypt compare.
@@ -33,6 +34,9 @@ export class UserService implements IUserService {
   }
 
   async createUser(input: CreateUserInput): Promise<PublicUser> {
+    if (await this.repo.findOne({ where: { username: input.username } })) {
+      throw new ConflictError(`User '${input.username}' already exists`);
+    }
     const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
     const saved = await this.repo.save(
       this.repo.create({
@@ -43,5 +47,22 @@ export class UserService implements IUserService {
       })
     );
     return toPublicUser(saved);
+  }
+
+  async listUsers(): Promise<PublicUser[]> {
+    const users = await this.repo.find({ order: { id: "ASC" } });
+    return users.map(toPublicUser);
+  }
+
+  async updateUser(id: number, input: UpdateUserInput): Promise<PublicUser> {
+    const user = await this.repo.findOne({ where: { id } });
+    if (!user) throw new NotFoundError(`User ${id} not found`);
+
+    if (input.role !== undefined) user.role = input.role;
+    if (input.email !== undefined) user.email = input.email;
+    if (input.password !== undefined) {
+      user.passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    }
+    return toPublicUser(await this.repo.save(user));
   }
 }

@@ -6,6 +6,7 @@ import { User } from "./Entity/User";
 
 import { UserService } from "./modules/User/user.service";
 import { AuthController } from "./modules/Auth/auth.controller";
+import { UserController } from "./modules/User/user.controller";
 
 import { HistoryService } from "./modules/History/history.service";
 import { HistoryController } from "./modules/History/history.controller";
@@ -24,6 +25,7 @@ import { GitController } from "./modules/git/git.controller";
 
 const userService = new UserService(AppDataSource.getRepository(User));
 export const authController = new AuthController(userService);
+export const userController = new UserController(userService);
 
 const historyService = new HistoryService(AppDataSource.getRepository(CommandExecutionLog));
 export const historyController = new HistoryController(historyService);
