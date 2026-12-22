@@ -84,7 +84,22 @@ Use three terminals:
 
 The panel hides what a role cannot use. The API enforces every rule itself and answers 403 otherwise.
 
-To create operators and viewers, the admin calls `POST /api/users` with `{ "username", "password", "role" }`. The panel has no user-management page.
+## Managing users
+
+`npm run seed:admin` creates the first admin. After that, the admin manages accounts on the panel's **Users** page:
+
+- **List:** a table with username, email, role, status and created date, filtered by role and status, with pagination.
+- **New user:** username, optional email, password (at least 8 characters) and role.
+- **Per row:**
+  - change the role with the dropdown;
+  - deactivate or reactivate the account (with a confirmation);
+  - "Reset password", which sets a new password for the user.
+
+Users are never deleted, so their command history stays attributable. A deactivated user cannot log in, and any token they already hold stops working on the next request. Role changes also apply on the next request; no new login is needed. An admin cannot demote or deactivate their own account, and the last active admin cannot be demoted or deactivated.
+
+Every user, whatever their role, can change their own password from the menu under their name in the top bar ("Change password").
+
+The same operations are available through the API (`/api/users`, `/api/auth/change-password`); see IMPLEMENTATION_REPORT.md, section 2.
 
 ## Tests and builds
 

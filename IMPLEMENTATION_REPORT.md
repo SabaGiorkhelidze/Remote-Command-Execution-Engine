@@ -17,7 +17,8 @@ There is one commit per numbered section of the spec. All are on `main`, on top 
 | 9 Docker logs (UC6) | `0881fba` feat(docker): GET /api/docker/containers/:id/logs?tail=100 (UC6) |
 | 10 Tests | `bcca0ee` test: Jest + ts-jest + supertest suite named after the model |
 | 11 Report | `078709c` docs: implementation report |
-| 12 Web panel | `d81e526` feat(api): CORS and read-only lookups for the web panel · `c452d23` feat(client): React + Vite web panel · plus the commit that adds this section, the README and the screenshots |
+| 12 Web panel | `d81e526` feat(api): CORS and read-only lookups for the web panel · `c452d23` feat(client): React + Vite web panel · `267e005` docs: README, frontend section and screenshots |
+| 13 User management | `3fb0c8d` feat(users): admin user management, deactivation and DB-backed auth · `0f84e67` feat(client): Users page and change-password menu · plus the commit that updates this report and the README |
 
 ---
 
@@ -34,7 +35,11 @@ There is one commit per numbered section of the spec. All are on `main`, on top 
 | requireRole | `middlewares/role.middleware.ts` | `requireRole(...roles)` returns 403 when `req.user.role` is not in the list. |
 | **permit(role, command)** | `config/allowedCommands.ts`, `utils/commandPolicy.ts`, `middlewares/role.middleware.ts` | The allow-list holds the 7 regexes from the spec. `canExecuteCommand(role, command)`: admin may run anything, operator only allow-listed commands, viewer nothing. **Hardening (deviation, see §6):** an operator's command is also rejected if it contains shell metacharacters (`; & \| \` $ < > \ newline`) or a `..` path segment. |
 | Permission matrix | every `*.route.ts` | `authMiddleware` is on every route except login, including history, git and docker. The roles follow the matrix in §2. |
-| User management (matrix row "manage … users") | `modules/User/user.controller.ts`, `user.route.ts`, `user.service.ts` | Admin only: `GET/POST /api/users`, `PATCH /api/users/:id` (role, password, email). There is no delete, because log rows reference users. |
+| User management (matrix row "manage … users"; section 13) | `Entity/User.ts`, `modules/User/*`, `Interfaces/IUserService.ts`, `utils/errors.ts` (`BadRequestError`) | Admin only: `GET /api/users` (pagination, `role` / `isActive` filters), `POST /api/users`, `PATCH /api/users/:id` (email, role, isActive; `password` kept for compatibility), `POST /api/users/:id/reset-password`. Users are deactivated (`isActive = false`), never deleted, because log rows reference them (I2). Safety rules in `UserService.updateUser`: an admin cannot demote or deactivate themselves (400), and the last active admin cannot be demoted or deactivated (409). |
+| Password policy (section 13) | `modules/User/user.service.ts` (`assertPasswordPolicy`) | At least 8 characters and at most 72 bytes (bcrypt's input limit), for create, admin reset, self-service change and `seed:admin`. Violations return 400 with the reason. |
+| Self-service password change (section 13) | `modules/Auth/auth.controller.ts`, `auth.route.ts`, `middlewares/rateLimit.middleware.ts` | `POST /api/auth/change-password` for every role; needs the correct current password; limited to 5 attempts/min per user. `GET /api/auth/me` returns the identity the API currently sees. |
+| DB-backed auth (section 13) | `middlewares/auth.middleware.ts` (`createAuthMiddleware`), `app.ts`, all `*.route.ts`, `container.ts` | After verifying the JWT, the middleware loads the user by `userId`. A missing or inactive user gets 401 (logged as "user inactive or missing"), so a deactivated user's existing tokens stop working at once. `req.user` carries the role **from the database**, not from the token, so a role change applies on the next request. Login also returns 401 for inactive users. The route factories now receive the middleware, instead of importing a module-level one. |
+| Admin action log (section 13) | `modules/User/user.controller.ts`, `utils/logger.ts` | JSON log lines `admin.user_created`, `admin.user_role_changed` (`from`, `to`), `admin.user_deactivated`, `admin.user_activated`, `admin.user_password_reset`, each with `adminId` and `targetUserId`; `auth.password_changed` with `userId`. Passwords and hashes are never logged. |
 | **Server registry** | `Entity/Server.ts`, `Interfaces/IServerService.ts`, `modules/Servers/*` | New `Server` entity with admin-only CRUD. DELETE is a soft delete (`isActive = false`). `keyRef` is `select: false` and is never part of `PublicServer`. |
 | Execute on a target | `modules/Command/command.controller.ts`, `command.service.ts` | The body is now `{ serverId, command }`. An unknown or inactive server returns 404. The ssh2 config is built from the Server row, and the key file is read on every request. |
 | `.env` target only for seeding | `config/SSHConfig.ts`, `scripts/seedServer.ts`, `package.json` (`seed:server`) | The hard-coded target and the `console.log` of the key path are gone. `SSHConfig.ts` now only maps `SSH_*` and `SEED_SERVER_NAME` to a first Server row. |
@@ -57,7 +62,7 @@ There is one commit per numbered section of the spec. All are on `main`, on top 
 | Auth rejection log | `utils/logger.ts`, `auth.middleware.ts`, `role.middleware.ts`, `auth.controller.ts` | Each rejection (400, 401 or 403) writes a JSON line with `status`, `reason`, `ip`, `method` and `route` (without the query string), plus `userId` when known. The token is never logged. |
 | **UC6 container logs** | `modules/docker/docker.service.ts`, `docker.controller.ts`, `docker.route.ts`, `Interfaces/IDockerService.ts`, `utils/dockerLogs.ts` | `GET /api/docker/containers/:id/logs?tail=100` calls dockerode `container.logs({ stdout, stderr, timestamps: true, tail, follow: false })`. Output from non-TTY containers is demultiplexed. Roles: operator and admin. |
 | Testability (DI) | `app.ts`, `container.ts`, all `*.route.ts`, `server.ts` | `createApp(controllers)`, `createXRouter(controller)` and `buildContainer(dataSource)`. The app is built after `AppDataSource.initialize()`. |
-| Tests | `Server/jest.config.js`, `Server/tests/**` | 104 tests in 9 suites, named after the model (§4). |
+| Tests | `Server/jest.config.js`, `Server/tests/**` | 122 tests in 10 suites, named after the model (§4). Section 13 added `tests/users.test.ts`. |
 | CORS (section 12) | `config/cors.ts`, `app.ts`, `server.ts`, `.env.example` | `cors` middleware, origins from `CLIENT_ORIGIN` (comma-separated). The dev default is `http://localhost:5173`. With `NODE_ENV=production`, the server refuses to start if `CLIENT_ORIGIN` is missing or `*`. |
 | Lookups for the panel (section 12) | `modules/Servers/*`, `modules/User/*`, `modules/Command/*`, `Interfaces/IServerService.ts`, `Interfaces/IUserService.ts` | `GET /api/servers/active` and `GET /api/users/options` (all roles) and `GET /api/ssh/allowed-commands` (operator, admin). See §7 for why. |
 | Web panel (section 12) | `Client/**` | React + TypeScript + Vite panel (§7). |
@@ -68,15 +73,20 @@ There is one commit per numbered section of the spec. All are on `main`, on top 
 
 CORS: only the origins in `CLIENT_ORIGIN` receive CORS headers (see §1).
 
-Every route except `POST /api/auth/login` requires `Authorization: Bearer <JWT>`. A missing or malformed header returns **400**; an invalid or expired token returns **401**; a role that is not permitted returns **403**.
+Every route except `POST /api/auth/login` requires `Authorization: Bearer <JWT>`. A missing or malformed header returns **400**; an invalid or expired token, or a token whose user is missing or deactivated, returns **401**; a role that is not permitted returns **403**. The role checked is the one in the database at the time of the request, not the one in the token. If the user lookup itself fails, the response is 500 `{ error: "Authentication failed" }`.
+
+No response contains `passwordHash`. A user object is always `{ id, username, email, role, isActive, createdAt }`.
 
 | Method | Path | Roles | Request body / query | Response codes |
 |---|---|---|---|---|
-| POST | `/api/auth/login` | public (10 req/min/IP) | `{ username, password }` | 200 `{ token }` · 400 missing fields · 401 bad credentials · 429 · 500 |
-| GET | `/api/users/options` | viewer, operator, admin | – | 200 `{ users: [{ id, username }] }` · 400 · 401 · 500 |
-| GET | `/api/users` | admin | – | 200 `{ users: [{ id, username, email, role }] }` · 400 · 401 · 403 · 500 |
-| POST | `/api/users` | admin | `{ username, password, role?, email? }` | 201 `{ user }` · 400 · 401 · 403 · 409 username taken · 500 |
-| PATCH | `/api/users/:id` | admin | `{ role?, password?, email? }` | 200 `{ user }` · 400 · 401 · 403 · 404 · 500 |
+| POST | `/api/auth/login` | public (10 req/min/IP) | `{ username, password }` | 200 `{ token }` · 400 missing fields · 401 bad credentials or deactivated user · 429 · 500 |
+| GET | `/api/auth/me` | viewer, operator, admin | – | 200 `{ user: { id, username, role } }` (role from the DB) · 400 · 401 |
+| POST | `/api/auth/change-password` | viewer, operator, admin; 5 req/min/user | `{ currentPassword, newPassword }` | 200 `{ ok: true }` · 400 missing fields, wrong current password, or new password violates the policy · 401 · 429 · 500 |
+| GET | `/api/users/options` | viewer, operator, admin | – | 200 `{ users: [{ id, username }] }` (incl. inactive users, who still appear in history) · 400 · 401 · 500 |
+| GET | `/api/users` | admin | `?page=1&limit=20` (max 100), `?role=viewer\|operator\|admin`, `?isActive=true\|false` | 200 `{ users: [{ id, username, email, role, isActive, createdAt }], page, limit, total }` (ordered by id) · 400 invalid query · 401 · 403 · 500 |
+| POST | `/api/users` | admin | `{ username, password, role?=viewer, email? }` | 201 `{ user }` · 400 missing fields, bad role, password < 8 chars or > 72 bytes · 401 · 403 · 409 username taken · 500 |
+| PATCH | `/api/users/:id` | admin | `{ email?, role?, isActive?, password? }` (`password` kept for compatibility; prefer reset-password) | 200 `{ user }` · 400 invalid input, password policy, **own account demoted or deactivated** · 401 · 403 · 404 · 409 **last active admin demoted or deactivated** · 500 |
+| POST | `/api/users/:id/reset-password` | admin | `{ newPassword }` | 200 `{ user }` · 400 missing field or password policy · 401 · 403 · 404 · 500 |
 | GET | `/api/servers/active` | viewer, operator, admin | – | 200 `{ servers: [{ id, name, host }] }` (active only, never keyRef) · 400 · 401 · 500 |
 | GET | `/api/servers` | admin | – | 200 `{ servers: [{ id, name, host, port, sshUser, isActive }] }` · 400 · 401 · 403 · 500 |
 | POST | `/api/servers` | admin | `{ name, host, port?=22, sshUser, keyRef }` | 201 `{ server }` (no keyRef) · 400 · 401 · 403 · 409 name taken · 500 |
@@ -107,6 +117,8 @@ This is the output of `\d` on the schema that TypeORM `synchronize: true` produc
 | `passwordHash` | varchar | not null | | bcrypt; `select: false` |
 | `email` | varchar | null | | |
 | `role` | enum `User_role_enum` {viewer, operator, admin} | not null | `'viewer'` | |
+| `isActive` | boolean | not null | `true` | section 13: deactivate, never delete |
+| `createdAt` | timestamptz | not null | `now()` | section 13: shown as "Created" on the Users page |
 
 ### `Server`
 | Column | Type | Null | Default | Notes |
@@ -138,6 +150,8 @@ Foreign keys: `userId → User(id)`, `serverId → Server(id)`, both `ON DELETE 
 
 **Migration note:** the project still uses `synchronize: true`; no TypeORM migration was added. Against an existing dev database, TypeORM will alter `Command_Execution_LOGS`: it drops the old `host`, `timestamp` and `userID` columns together with their data, and adds the new ones. If the old table already contains rows, adding the NOT NULL `userId`/`serverId` columns **fails**. In dev, run `DROP TABLE "Command_Execution_LOGS";` (or truncate it) before starting. The same applies to an old `User` table that has a `password` column and existing rows. In production, use migrations instead of `synchronize`.
 
+**Section 13 upgrade (verified).** Adding `isActive` and `createdAt` is safe on an existing `User` table with rows: both columns have defaults. This was checked against a real PostgreSQL 16. The previous commit (`267e005`) created the schema and four users, then the new code started on the same database. `synchronize` added both columns; existing rows got `isActive = true` and `createdAt` = the time of the upgrade (their real creation time is unknown). A token issued by the old version kept working.
+
 ---
 
 ## 4. `npm test` output
@@ -145,179 +159,206 @@ Foreign keys: `userId → User(id)`, `serverId → Server(id)`, both `ON DELETE 
 `npm test` runs `jest --coverage`. It needs no SSH server and no database: it uses fakes for `ISshExecutor`, the ssh2 `Client` and `IHistoryService`, plus an in-memory repository stub. Full output, verbatim:
 
 ```
+
 > server@1.0.0 test
 > jest --coverage
 
 PASS tests/schema.test.ts
   schema: Command_Execution_LOGS
-    √ schema: columns and types match the model (14 ms)
-    √ schema: user and server are NOT NULL many-to-one FKs on userId / serverId
+    √ schema: columns and types match the model (11 ms)
+    √ schema: user and server are NOT NULL many-to-one FKs on userId / serverId (1 ms)
     √ schema: indexes on startedAt, userId, serverId (1 ms)
   schema: User and Server
     √ schema: User.passwordHash is hidden by default, role enum defaults to viewer
+    √ schema: User.isActive defaults to true (deactivate, never delete); createdAt is a timestamptz create date (1 ms)
     √ schema: Server has unique name, port default 22, hidden keyRef, isActive default true
 
 PASS tests/docker-logs.test.ts
   UC6: container logs
-    √ UC6: demultiplexes stdout + stderr frames in order (11 ms)
-    √ UC6: DockerService asks dockerode for the last N lines of stdout+stderr with timestamps (2 ms)
+    √ UC6: demultiplexes stdout + stderr frames in order (6 ms)
+    √ UC6: DockerService asks dockerode for the last N lines of stdout+stderr with timestamps (1 ms)
     √ UC6: TTY containers are returned as raw lines
-    √ UC6: GET /api/docker/containers/:id/logs?tail=N (56 ms)
+    √ UC6: GET /api/docker/containers/:id/logs?tail=N (57 ms)
 
 PASS tests/web-panel-api.test.ts
   web panel: lookup endpoints
-    √ GET /api/servers/active -> active servers as { id, name, host } only (49 ms)
-    √ GET /api/users/options -> { id, username } only (7 ms)
-    √ GET /api/ssh/allowed-commands -> the allow-list regex sources (5 ms)
-    √ lookup endpoints fail with 500 on service errors (7 ms)
+    √ GET /api/servers/active -> active servers as { id, name, host } only (45 ms)
+    √ GET /api/users/options -> { id, username } only (8 ms)
+    √ GET /api/ssh/allowed-commands -> the allow-list regex sources (6 ms)
+    √ lookup endpoints fail with 500 on service errors (11 ms)
   web panel: CORS (CLIENT_ORIGIN)
     √ CORS: dev default is the Vite dev server
     √ CORS: CLIENT_ORIGIN accepts a comma-separated list
-    √ CORS: production requires CLIENT_ORIGIN and refuses the wildcard (5 ms)
-    √ CORS: the allowed origin gets CORS headers (incl. preflight with Authorization), others do not (5 ms)
+    √ CORS: production requires CLIENT_ORIGIN and refuses the wildcard (6 ms)
+    √ CORS: the allowed origin gets CORS headers (incl. preflight with Authorization), others do not (7 ms)
     √ CORS: a wildcard (dev only) reflects the request origin (3 ms)
 
 PASS tests/history.test.ts
   history: GET /api/getCommandHistory
-    √ history: default page 1, limit 20, newest first, with total (49 ms)
+    √ history: default page 1, limit 20, newest first, with total (50 ms)
     √ history: page 2 continues where page 1 ended (6 ms)
-    √ history: limit is capped at 100 (7 ms)
-    √ history: filters by userId, serverId, success and time range (20 ms)
-    √ history: rows carry user {id, username} and server {id, name, host} only (5 ms)
-    √ history: startedAt is stored and returned in UTC without any shift (4 ms)
+    √ history: limit is capped at 100 (6 ms)
+    √ history: filters by userId, serverId, success and time range (19 ms)
+    √ history: rows carry user {id, username} and server {id, name, host} only (4 ms)
+    √ history: startedAt is stored and returned in UTC without any shift (5 ms)
     √ history: invalid query values -> 400 (16 ms)
     √ history: service failure -> 500 (3 ms)
     √ history: parseHistoryQuery ignores repeated (array) params (1 ms)
   I2: log rows are append-only
-    √ I2: the only write is INSERT; no update/delete route exists for history (20 ms)
+    √ I2: the only write is INSERT; no update/delete route exists for history (22 ms)
 
 PASS tests/auth.test.ts
   auth: verify(token)
-    √ auth: no token -> 400 (42 ms)
+    √ auth: no token -> 400 (44 ms)
     √ auth: malformed Authorization header -> 400 (12 ms)
     √ auth: token signed with another secret -> 401 (7 ms)
     √ auth: expired token -> 401 (5 ms)
-    √ auth: garbage token and the raw JWT_SECRET used as a token -> 401 (7 ms)
+    √ auth: garbage token and the raw JWT_SECRET used as a token -> 401 (8 ms)
     √ auth: unsigned (alg none) or other-algorithm token -> 401 (7 ms)
     √ auth: valid token with an unknown role in the payload -> 401 (4 ms)
     √ auth: valid token -> passes (4 ms)
-    √ auth: every non-login route requires a token (24 ms)
-    √ auth: rejected attempts are logged with ip, route and reason, never with the token (17 ms)
+    √ auth: every non-login route requires a token (27 ms)
+    √ auth: rejected attempts are logged with ip, route and reason, never with the token (18 ms)
     √ auth: expired token is logged with reason 'token expired' (4 ms)
   auth: POST /api/auth/login
     √ auth: correct credentials -> 200 { token } (HS256, 1h, with role) (6 ms)
     √ auth: wrong password or unknown user -> 401 (49 ms)
     √ auth: missing username or password -> 400 (9 ms)
-    √ auth: login is rate limited to 10 requests per minute per IP (16 ms)
+    √ auth: login is rate limited to 10 requests per minute per IP (19 ms)
   auth: startup
     √ auth: fails fast when JWT_SECRET is missing (5 ms)
 
 PASS tests/ssh2.executor.test.ts
   Ssh2Executor: result o = (stdout, stderr, exitCode)
-    √ collects stdout/stderr, takes the exit code, ends the connection (7 ms)
-    √ reports a non-zero exit code (from the close event as fallback) (2 ms)
-    √ connection error -> SshConnectionError and end()
-    √ exec error -> SshConnectionError and end() (1 ms)
+    √ collects stdout/stderr, takes the exit code, ends the connection (14 ms)
+    √ reports a non-zero exit code (from the close event as fallback) (1 ms)
+    √ connection error -> SshConnectionError and end() (1 ms)
+    √ exec error -> SshConnectionError and end()
     √ connection closed before the command finished -> SshConnectionError
-    √ late events after settling are ignored (no double settle, no throw)
+    √ late events after settling are ignored (no double settle, no throw) (1 ms)
   timeout (COMMAND_TIMEOUT_MS)
-    √ timeout: a command that never finishes is cut off; channel and connection are closed (55 ms)
-    √ timeout: also applies while connecting (host never answers) (32 ms)
-    √ timeout: end-to-end -> 500, row logged with success=false, exitCode=null, output='timeout after Xms' (119 ms)
-    √ timeout: COMMAND_TIMEOUT_MS / MAX_OUTPUT_BYTES env with defaults 30000 / 1 MB
+    √ timeout: a command that never finishes is cut off; channel and connection are closed (54 ms)
+    √ timeout: also applies while connecting (host never answers) (33 ms)
+    √ timeout: end-to-end -> 500, row logged with success=false, exitCode=null, output='timeout after Xms' (137 ms)
+    √ timeout: COMMAND_TIMEOUT_MS / MAX_OUTPUT_BYTES env with defaults 30000 / 1 MB (1 ms)
   truncation (MAX_OUTPUT_BYTES)
-    √ truncation: stops appending at the limit per stream, sets truncated, keeps running until close (15 ms)
-    √ truncation: stderr over the limit also sets truncated
+    √ truncation: stops appending at the limit per stream, sets truncated, keeps running until close (14 ms)
+    √ truncation: stderr over the limit also sets truncated (1 ms)
     √ truncation: output exactly at the limit is not truncated
-    √ truncation: end-to-end -> truncated=true stored in the log row (34 ms)
+    √ truncation: end-to-end -> truncated=true stored in the log row (29 ms)
 
 PASS tests/invariants.test.ts
   I1: exactly one log row per authorised request, written before the response
-    √ I1: success (exit 0) -> saveHistory called exactly once, before the response (78 ms)
+    √ I1: success (exit 0) -> saveHistory called exactly once, before the response (70 ms)
     √ I1: non-zero exit -> saveHistory called exactly once, before the response (26 ms)
     √ I1: connection error -> saveHistory called exactly once, before the response (28 ms)
-    √ I1: timeout -> saveHistory called exactly once, before the response (24 ms)
+    √ I1: timeout -> saveHistory called exactly once, before the response (23 ms)
     √ I1: a request rejected before permission (403) writes no log row (5 ms)
-    √ I1: unreadable key file is logged as a failure (one row, before the response) (22 ms)
+    √ I1: unreadable key file is logged as a failure (one row, before the response) (23 ms)
   I1-fail-closed: a failed log write never returns command output
-    √ I1-fail-closed: saveHistory throws -> 500 'Audit log write failed', no stdout, no hang (21 ms)
+    √ I1-fail-closed: saveHistory throws -> 500 'Audit log write failed', no stdout, no hang (24 ms)
     √ I1-fail-closed: saveHistory throws after a failed command -> still 500 and settles (23 ms)
-    √ I1-fail-closed: with the real Ssh2Executor the request settles when saveHistory throws inside the close path (24 ms)
+    √ I1-fail-closed: with the real Ssh2Executor the request settles when saveHistory throws inside the close path (25 ms)
   I3: stored output is stdout on success, stderr / error text on failure
-    √ I3: success -> output = stdout (and response carries stdout) (29 ms)
-    √ I3: non-zero exit -> output = stderr (24 ms)
-    √ I3: non-zero exit with empty stderr -> output = error text (23 ms)
+    √ I3: success -> output = stdout (and response carries stdout) (24 ms)
+    √ I3: non-zero exit -> output = stderr (23 ms)
+    √ I3: non-zero exit with empty stderr -> output = error text (33 ms)
     √ I3: connection error -> output = error text, exitCode null (24 ms)
   I4: history is returned newest first
-    √ I4: rows inserted out of order come back ordered by startedAt DESC (5 ms)
-    √ I4: rows written by real executions come back newest first (34 ms)
+    √ I4: rows inserted out of order come back ordered by startedAt DESC (4 ms)
+    √ I4: rows written by real executions come back newest first (49 ms)
   I5: keyRef, key content and JWT_SECRET never leak
-    √ I5: responses, log rows and console output never contain keyRef, key content or JWT_SECRET (19 ms)
+    √ I5: responses, log rows and console output never contain keyRef, key content or JWT_SECRET (21 ms)
 
 PASS tests/servers-users.test.ts
   Server registry (admin)
     √ servers: create -> 201 with defaults, no keyRef; duplicate name -> 409 (63 ms)
     √ servers: validation -> 400 (24 ms)
     √ servers: list and patch (9 ms)
-    √ servers: DELETE is a soft delete; executing on an inactive server -> 404, no log row (33 ms)
-    √ servers: unknown serverId -> 404; missing / invalid serverId -> 400 (8 ms)
-    √ servers: the ssh2 target is built from the Server row and the key file is read per request (29 ms)
-    √ servers: unexpected service failure -> 500 without details (6 ms)
+    √ servers: DELETE is a soft delete; executing on an inactive server -> 404, no log row (28 ms)
+    √ servers: unknown serverId -> 404; missing / invalid serverId -> 400 (9 ms)
+    √ servers: the ssh2 target is built from the Server row and the key file is read per request (20 ms)
+    √ servers: unexpected service failure -> 500 without details (5 ms)
   User management (admin)
-    √ users: create, list, update role/password; never returns passwordHash (230 ms)
-    √ users: validation, conflicts and not found (15 ms)
-    √ users: default role is viewer (46 ms)
+    √ users: create, list, update role/password; never returns passwordHash (228 ms)
+    √ users: validation, conflicts and not found (20 ms)
+    √ users: default role is viewer (47 ms)
 
-PASS tests/rbac.test.ts
+PASS tests/rbac.test.ts (5.313 s)
   RBAC: permit(role, command)
-    √ RBAC: viewer -> 403 on execute (even an allow-listed command) (54 ms)
-    √ RBAC: operator -> 403 on a command outside the allow-list (26 ms)
-    √ RBAC: operator -> allowed on 'df -h' (40 ms)
-    √ RBAC: admin -> any command is allowed (71 ms)
-    √ RBAC: empty command -> 400 (checked before the role) (12 ms)
-    √ RBAC: allow-list table
+    √ RBAC: viewer -> 403 on execute (even an allow-listed command) (58 ms)
+    √ RBAC: operator -> 403 on a command outside the allow-list (22 ms)
+    √ RBAC: operator -> allowed on 'df -h' (24 ms)
+    √ RBAC: admin -> any command is allowed (61 ms)
+    √ RBAC: empty command -> 400 (checked before the role) (11 ms)
+    √ RBAC: allow-list table (1 ms)
   RBAC: permission matrix
     √ RBAC: GET history (10 ms)
-    √ RBAC: GET git repos (10 ms)
+    √ RBAC: GET git repos (13 ms)
     √ RBAC: GET docker containers (10 ms)
-    √ RBAC: GET docker container by id (8 ms)
-    √ RBAC: GET docker container logs (9 ms)
-    √ RBAC: POST start docker container (8 ms)
-    √ RBAC: GET servers (8 ms)
-    √ RBAC: POST servers (10 ms)
-    √ RBAC: GET users (8 ms)
-    √ RBAC: GET active servers (picker) (15 ms)
-    √ RBAC: GET user options (picker) (10 ms)
-    √ RBAC: GET allowed commands (9 ms)
-    √ RBAC: POST users (54 ms)
-    √ RBAC: execute is rate limited to 30 requests per minute per user (637 ms)
+    √ RBAC: GET docker container by id (9 ms)
+    √ RBAC: GET docker container logs (10 ms)
+    √ RBAC: POST start docker container (9 ms)
+    √ RBAC: GET servers (14 ms)
+    √ RBAC: POST servers (8 ms)
+    √ RBAC: GET users (9 ms)
+    √ RBAC: GET active servers (picker) (9 ms)
+    √ RBAC: GET user options (picker) (9 ms)
+    √ RBAC: GET allowed commands (8 ms)
+    √ RBAC: POST users (51 ms)
+    √ RBAC: PATCH users/:id (10 ms)
+    √ RBAC: POST users/:id/reset-password (54 ms)
+    √ RBAC: GET auth/me (9 ms)
+    √ RBAC: POST auth/change-password (140 ms)
+    √ RBAC: execute is rate limited to 30 requests per minute per user (651 ms)
+
+PASS tests/users.test.ts (5.517 s)
+  User management: access
+    √ users: non-admins get 403 on every /api/users management route (87 ms)
+  User management: create and list
+    √ users: duplicate username -> 409; password shorter than 8 -> 400 (101 ms)
+    √ users: list is paginated and filtered by role and isActive (246 ms)
+    √ users: passwordHash never appears in any response (327 ms)
+  User management: safety rules
+    √ users: an admin cannot demote or deactivate themselves (400) (9 ms)
+    √ users: the last active admin cannot be demoted or deactivated (409) (55 ms)
+  User management: deactivation and role changes apply immediately
+    √ users: a deactivated user's existing token -> 401, login -> 401; reactivation restores access (65 ms)
+    √ users: a token whose user no longer exists -> 401; identity lookup failure -> 500 (5 ms)
+    √ users: a role change applies on the next request with the same token (51 ms)
+  Passwords
+    √ auth: change password requires the correct current password (144 ms)
+    √ auth: change password is rate limited to 5 attempts per minute per user (16 ms)
+    √ users: admin reset-password sets a new password (policy enforced, 404 for unknown user) (139 ms)
+  Admin action log
+    √ users: create, role change, deactivate and password reset are logged with admin and target ids, never passwords (188 ms)
 
 --------------------------|---------|----------|---------|---------|-------------------
 File                      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
 --------------------------|---------|----------|---------|---------|-------------------
-All files                 |   84.96 |    83.74 |   83.11 |   85.39 |                   
- src                      |   45.65 |      100 |      50 |   45.65 |                   
+All files                 |   87.17 |    84.98 |   86.39 |   87.63 |                   
+ src                      |   47.91 |      100 |      50 |   47.91 |                   
   app.ts                  |     100 |      100 |     100 |     100 |                   
   container.ts            |       0 |      100 |       0 |       0 | 1-32              
- src/Entity               |   89.13 |      100 |       0 |    92.1 |                   
+ src/Entity               |   89.58 |      100 |       0 |    92.5 |                   
   CommandExecutionLog.ts  |   85.71 |      100 |       0 |   88.88 | 14,22             
   Server.ts               |     100 |      100 |     100 |     100 |                   
-  User.ts                 |   85.71 |      100 |       0 |    90.9 | 23                
+  User.ts                 |    87.5 |      100 |       0 |    92.3 | 30                
  src/config               |   69.56 |    62.96 |   88.88 |   70.45 |                   
   SSHConfig.ts            |       0 |        0 |       0 |       0 | 1-13              
   allowedCommands.ts      |     100 |      100 |     100 |     100 |                   
   cors.ts                 |     100 |     92.3 |     100 |     100 | 11                
   data-source.ts          |       0 |      100 |     100 |       0 | 1-10              
   env.ts                  |   94.73 |    83.33 |     100 |     100 | 22                
- src/middlewares          |   98.59 |    80.64 |     100 |     100 |                   
-  auth.middleware.ts      |   96.66 |    92.85 |     100 |     100 | 9                 
-  rateLimit.middleware.ts |     100 |       25 |     100 |     100 | 26                
+ src/middlewares          |   98.79 |    73.68 |     100 |     100 |                   
+  auth.middleware.ts      |   97.43 |    88.23 |     100 |     100 | 10,57             
+  rateLimit.middleware.ts |     100 |       25 |     100 |     100 | 26-39             
   role.middleware.ts      |     100 |    84.61 |     100 |     100 | 12,35             
   token.middleware.ts     |     100 |      100 |     100 |     100 |                   
- src/modules/Auth         |      92 |       80 |     100 |      92 |                   
-  auth.controller.ts      |   89.47 |       80 |     100 |   89.47 | 27-28             
+ src/modules/Auth         |   86.79 |    71.42 |     100 |   86.79 |                   
+  auth.controller.ts      |   83.72 |    71.42 |     100 |   83.72 | 30-31,63-68       
   auth.route.ts           |     100 |      100 |     100 |     100 |                   
- src/modules/Command      |   93.23 |       75 |   96.66 |    93.1 |                   
+ src/modules/Command      |   93.18 |       75 |   96.66 |   93.04 |                   
   command.controller.ts   |   87.87 |       80 |     100 |    87.5 | 18-19,26-27       
   command.route.ts        |     100 |      100 |     100 |     100 |                   
   command.service.ts      |   97.22 |    77.77 |     100 |   96.87 | 16                
@@ -327,45 +368,45 @@ All files                 |   84.96 |    83.74 |   83.11 |   85.39 |
   history.query.ts        |     100 |      100 |     100 |     100 |                   
   history.route.ts        |     100 |      100 |     100 |     100 |                   
   history.service.ts      |     100 |      100 |     100 |     100 |                   
- src/modules/Servers      |   98.33 |       94 |     100 |   98.18 |                   
+ src/modules/Servers      |   98.31 |       94 |     100 |   98.16 |                   
   server.controller.ts    |   97.05 |    91.66 |     100 |   97.01 | 107,117           
   server.route.ts         |     100 |      100 |     100 |     100 |                   
   server.service.ts       |     100 |      100 |     100 |     100 |                   
- src/modules/User         |   95.32 |    91.83 |   94.11 |   95.09 |                   
-  user.controller.ts      |   95.08 |    93.54 |     100 |   95.08 | 23,58,100         
+ src/modules/User         |    98.1 |    93.27 |   96.15 |   98.48 |                   
+  user.controller.ts      |   99.18 |    93.33 |     100 |   99.15 | 81                
   user.route.ts           |     100 |      100 |     100 |     100 |                   
-  user.service.ts         |   94.28 |    88.88 |   88.88 |   93.33 | 32-33             
- src/modules/docker       |   74.02 |    84.61 |   66.66 |   77.02 |                   
+  user.service.ts         |   96.15 |    93.18 |   92.85 |   97.05 | 68-69             
+ src/modules/docker       |   73.68 |    84.61 |   66.66 |   76.71 |                   
   docker.controller.ts    |   85.36 |      100 |     100 |   85.36 | 25-26,35-36,73-74 
   docker.route.ts         |     100 |      100 |     100 |     100 |                   
   docker.service.ts       |   41.66 |       50 |   33.33 |   47.61 | 17-52             
- src/modules/git          |   43.58 |       25 |    37.5 |   45.94 |                   
+ src/modules/git          |    42.1 |       25 |    37.5 |   44.44 |                   
   git.controller.ts       |   45.45 |    33.33 |      40 |      50 | 14,28-58          
   git.route.ts            |     100 |      100 |     100 |     100 |                   
   git.service.ts          |       0 |        0 |       0 |       0 | 2-29              
  src/types                |     100 |      100 |     100 |     100 |                   
   auth.ts                 |     100 |      100 |     100 |     100 |                   
- src/utils                |   71.84 |    70.83 |   66.66 |   73.62 |                   
+ src/utils                |   77.35 |    80.76 |      80 |   78.72 |                   
   axiosHelper.ts          |       0 |      100 |     100 |       0 | 1-4               
   boundedBuffer.ts        |     100 |      100 |     100 |     100 |                   
   commandPolicy.ts        |     100 |      100 |     100 |     100 |                   
   dockerImageChecker.ts   |    5.88 |        0 |       0 |    7.14 | 4-24              
   dockerLogs.ts           |     100 |      100 |     100 |     100 |                   
   errors.ts               |     100 |      100 |     100 |     100 |                   
-  logger.ts               |   54.54 |       40 |      40 |   55.55 | 14,18-20          
+  logger.ts               |     100 |    85.71 |     100 |     100 | 10                
   normilizePorts.ts       |      25 |        0 |       0 |   16.66 | 2-10              
 --------------------------|---------|----------|---------|---------|-------------------
 
 =============================== Coverage summary ===============================
-Statements   : 84.96% ( 757/891 )
-Branches     : 83.74% ( 237/283 )
-Functions    : 83.11% ( 128/154 )
-Lines        : 85.39% ( 696/815 )
+Statements   : 87.17% ( 904/1037 )
+Branches     : 84.98% ( 317/373 )
+Functions    : 86.39% ( 146/169 )
+Lines        : 87.63% ( 836/954 )
 ================================================================================
-Test Suites: 9 passed, 9 total
-Tests:       104 passed, 104 total
+Test Suites: 10 passed, 10 total
+Tests:       122 passed, 122 total
 Snapshots:   0 total
-Time:        9.177 s
+Time:        9.684 s
 Ran all test suites.
 ```
 
@@ -385,6 +426,20 @@ Ran all test suites.
 | no metacharacter guard on the allow-list | 2 (RBAC) |
 | timeout never rejects | 3 (timeout) |
 | `truncated` not set on overflow | 2 (truncation) |
+
+Section 13 added 7 more faults, checked the same way against `users.test.ts`, `servers-users.test.ts` and `rbac.test.ts`:
+
+| Injected fault | Failing tests |
+|---|---|
+| auth middleware uses the token's role instead of the DB role | 1 |
+| auth middleware accepts inactive users | 1 |
+| login accepts inactive users | 1 |
+| self-demotion / self-deactivation rule removed | 2 |
+| last-admin check off by one (`< 1` instead of `<= 1`) | 1 |
+| change-password skips the current-password check | 2 |
+| no password policy on create | 2 |
+
+Writing these tests also caught a real bug before commit: the last-admin check first applied to every deactivation, so with a single admin no operator or viewer could be deactivated (409).
 
 ---
 
@@ -422,7 +477,7 @@ The same run also checked these points end to end. All passed:
 
 ### Deviations from the spec (deliberate)
 1. **Commit boundaries.** The `role` column was added in the section-1 commit because the login token needs it. `User` is registered in `data-source.ts` in section 1 (login needs it) and `Server` in section 3. Section 4 then completes the log entity and the relations.
-2. **User management endpoints were added** (`GET/POST /api/users`, `PATCH /api/users/:id`, admin only). The matrix row "manage servers and users" requires them, but only the server endpoints were specified. They have no delete, because of the FK from log rows.
+2. **User management endpoints were added** (`GET/POST /api/users`, `PATCH /api/users/:id`, admin only). The matrix row "manage servers and users" requires them, but only the server endpoints were specified. They have no delete, because of the FK from log rows. Section 13 extended these existing routes (pagination, filters, `isActive`, safety rules) instead of adding new ones, and added only `POST /api/users/:id/reset-password` and `POST /api/auth/change-password`.
 3. **Allow-list hardening.** The spec's regexes alone would let an operator run `ls /; rm -rf /` (it matches `^ls( .*)?$`) or `cat /var/log/../../etc/shadow`. Operators are therefore also refused shell metacharacters (`; & | \` $ < > \`, newline) and `..` path segments. Admins are not affected.
 4. **Check order on execute.** An empty command returns 400 *before* the role check, following the order of the response rules. As a result, a viewer who sends an empty command gets 400, not 403.
 5. **Extra validation.** A missing or non-integer `serverId` returns 400. Server port must be 1–65535. Docker `tail` must be 1–10000, which caps memory use. Name conflicts on servers and users return 409.
@@ -437,13 +492,27 @@ The same run also checked these points end to end. All passed:
 
 14. **Lookup endpoints (section 12).** The panel spec asks for a server dropdown from `GET /api/servers` and a user filter. Both lists are admin-only under the section-2 matrix, so operators and viewers would get 403. Instead of opening the admin routes, three read-only endpoints were added: `GET /api/servers/active` (`{ id, name, host }` of active servers) and `GET /api/users/options` (`{ id, username }`), both for all roles, plus `GET /api/ssh/allowed-commands` (operator, admin) for the allow-list hint, so the client does not hard-code it. They expose nothing a viewer could not already see in history rows (user `{ id, username }`, server `{ id, name, host }`), but they do let a viewer list servers and users that do not yet appear in history. Remove them, or restrict them to operator and admin, if that is not acceptable.
 
+15. **Section 13 additions beyond the spec:**
+    - `GET /api/auth/me` lets the panel learn a role change without a new login. Nothing else in the API exposes the current DB role to a non-admin.
+    - `createdAt` column: the spec asks for a "created date" column on the Users page, but `User` had no such field.
+    - Password maximum of 72 bytes: bcrypt ignores everything after 72 bytes, so longer passwords are refused instead of silently truncated.
+    - `POST /api/auth/change-password` has a rate limit of 5/min per user, so a stolen token cannot be used to guess the current password quickly.
+    - A wrong current password returns **400**, not 401. The session itself is valid, and the panel logs the user out on any 401.
+    - `PATCH /api/users/:id` still accepts `password` (the pre-section-13 behaviour). It now follows the policy and is logged as `admin.user_password_reset`.
+    - `GET /api/users` keeps the `users` key, so the old response shape is a subset of the new one.
+16. **Safety-rule status codes.** Self-demotion or self-deactivation returns 400; the last-active-admin rule returns 409. The spec allows either.
+17. **The last-admin rule is not reachable through one API request.** The acting admin is always an active admin, so if the target is a different active admin there are at least two. The rule (in `UserService`) only matters for concurrent requests and other callers of the service, so the test calls the service directly for that case.
+
 ### Interpretation of I1
 - I1 covers every request that passes auth, permission **and** resolves to an existing, active server. A request for an unknown or inactive server returns 404 **without** a row, because `serverId` is a NOT NULL FK and there is nothing valid to reference.
 - If the database fails while the server is being *looked up* (before execution), the response is 500 without a row. The command was never run, and there is nowhere to write the row.
 - I2 (append-only) is enforced in code: INSERT only, and no update or delete endpoint. There is no DB-level enforcement such as `REVOKE UPDATE, DELETE` or a trigger. Add that if the model needs a database-level guarantee.
 
 ### Known remaining issues
-- **Role changes are not immediate.** The role is embedded in the JWT, so a demoted user keeps the old role until the token expires (up to 1h). There is no token revocation or refresh.
+- **One DB read per authenticated request.** Section 13 made role changes and deactivation take effect immediately by loading the user on every request (a primary-key lookup). There is no cache.
+- **Last-admin race.** The last-admin check is a count followed by a save, with no transaction or row lock. Two admins demoting each other at the same moment could both succeed and leave no active admin. Recovery: `npm run seed:admin` with a new username, or a direct SQL update. Fixing it needs a transaction with `SELECT … FOR UPDATE` on the admin rows.
+- **Existing passwords are not re-checked.** The 8-character policy applies to new passwords only. Users created before section 13 with shorter passwords can still log in (seen in the upgrade run, §3) until their password is changed or reset.
+- **Password change does not end other sessions.** Tokens issued before a password change or reset stay valid until they expire (up to 1h). Deactivating the user ends them at once.
 - **Schema changes use `synchronize: true`**, not migrations. See the §3 note: it drops old columns and their data, and fails on an old log table that has rows.
 - **Rate limits live in process memory.** They reset on restart and are not shared between instances. `trust proxy` is not configured, so behind a reverse proxy every client shares the proxy's IP for the login limiter.
 - **Old credentials in git history.** The DB credentials previously hard-coded in `docker-compose.yml` (`myuser` / `mypassword`) remain in earlier commits. Rotate them if they were used anywhere real.
@@ -464,7 +533,7 @@ React 19 + TypeScript + Vite 8, react-router 7, plain CSS and `fetch` (no UI lib
 ### Auth and cross-cutting behaviour
 - **Login** calls `POST /api/auth/login`. The token is kept in memory (`api/client.ts`) and mirrored in **sessionStorage** (never localStorage), so it is gone when the tab closes. It is sent as `Authorization: Bearer <token>` on every call.
 - **Any 401** from the API logs the user out and returns to the login page with a "session expired" notice. A timer also logs out at the token's `exp`.
-- **The header** shows the username, a role badge and a Log out button. Username and role are read from the JWT payload, for display only; the API verifies every request.
+- **The header** shows the username and a role badge. They open a **user menu** with "Change password" (a modal, for every role) and "Log out". Username and role are first read from the JWT payload, for display only. The panel then asks `GET /api/auth/me` on sign-in and whenever the tab regains focus, so the navigation follows a role change made by an admin, and a deactivated user (401) is sent back to the login page. The API verifies every request.
 - **Navigation** is filtered by role (`nav.ts`), and role-only routes redirect. This is only a convenience: the API's 403 is the real enforcement.
 - **Errors** for 400, 403, 404, 409, 429 and 500, and network failures, are turned into readable messages (`describeError`).
 
@@ -477,10 +546,13 @@ React 19 + TypeScript + Vite 8, react-router 7, plain CSS and `fetch` (no UI lib
 | History | all | `GET /api/getCommandHistory` (`page`, `limit`, `serverId`, `userId`, `success`, `from`, `to`), `GET /api/users/options`, `GET /api/servers/active` (operator/viewer) or `GET /api/servers` (admin, so inactive servers are included) |
 | Docker | all (logs and start form: operator, admin) | `GET /api/docker/get-containers`, `GET /api/docker/get-container/:id`, `GET /api/docker/containers/:id/logs?tail=N`, `POST /api/docker/start-container` |
 | Servers | admin | `GET /api/servers`, `POST /api/servers`, `PATCH /api/servers/:id` (edit, reactivate), `DELETE /api/servers/:id` (deactivate) |
+| Users | admin | `GET /api/users` (`page`, `limit`, `role`, `isActive`), `POST /api/users`, `PATCH /api/users/:id` (role, isActive), `POST /api/users/:id/reset-password` |
+| Change password (user menu) | all | `POST /api/auth/change-password`; `GET /api/auth/me` on sign-in and tab focus |
 
 What each page shows:
 - **Run command:** stdout, stderr or error text in monospace blocks, plus the success/failed badge, exit code, `durationMs` and a "truncated" badge. A 500 that carries a result (non-zero exit, timeout, connection error) is shown as a failed result, not as a generic error.
 - **History:** times are converted from UTC to the browser's time zone, which is named in the subtitle. The `datetime-local` filters are interpreted as local time and sent as ISO UTC. Clicking a row expands the full output.
+- **Users:** a table with username, email, role, status and created date (local time), role and status filters, and pagination. "New user" opens a form (username, email, password, role). Each row has a role dropdown that saves on change, an Activate/Deactivate button with a confirmation dialog, and "Reset password", which opens a modal with a repeat field. On the admin's own row, the role dropdown and the Deactivate button are disabled. API error messages, such as "User 'x' already exists", are shown as returned.
 - **Servers:** `keyRef` is write-only. It is required when adding a server; when editing, the field starts empty ("unchanged") and is only sent if a new path is typed. It is never shown, and the API never returns it.
 
 ### Screenshots
@@ -493,6 +565,10 @@ The screenshots are in `docs/screenshots/` and were taken with headless Microsof
 | **Run command** as an operator: allow-list hint, `df -h` result with exit code and duration | **History** as admin, filtered to failed runs, one row expanded; local time zone shown |
 | ![Docker details and logs](docs/screenshots/docker-logs.png) | ![Servers, edit form](docs/screenshots/servers.png) |
 | **Docker** container details and logs viewer. Cropped to these two panels, because the container list on the demo machine also showed unrelated containers. | **Servers** (admin) with the edit form open: the key path field is empty ("unchanged"); one inactive server |
+| ![Users page](docs/screenshots/users.png) | ![Change password modal](docs/screenshots/change-password.png) |
+| **Users** (section 13), right after a password reset. The admin's own row has its role dropdown and Deactivate button disabled. Users 1–4 were created before the upgrade, so their "Created" time is the upgrade time. | **Change password** from the user menu, after a wrong current password (400, still signed in) |
+
+The first four screenshots were taken before section 13, so their header still shows a separate Log out button instead of the user menu. The section-13 screenshots used only a Postgres container; no SSH target was needed.
 
 ### Browser verification
 
@@ -519,7 +595,33 @@ The CORS setup was exercised by the same run: the panel on `:5173` called the AP
 - **Docker page crash:** a real Docker daemon returned `ports: null` for one container, which crashed the page. The panel now handles a null `names` or `ports`.
 - **Layout:** long log lines widened the grid column.
 
+### Section 13 verification
+
+This was run against the real API and a throwaway PostgreSQL 16 container, after the upgrade described in §3.
+
+**API, 24/24 checks passed:**
+- A token from the old version still works.
+- Pagination and filters work; duplicate usernames give 409 and short passwords 400.
+- Self-demotion and self-deactivation give 400.
+- Viewers and operators get 403.
+- A deactivated user's old token gets 401 and their login gets 401; reactivation restores access.
+- A role change applies on the next request.
+- Change password works only with the correct current password; admin reset works.
+- No response contains `passwordHash`, a bcrypt hash, or a password.
+
+The API's console log had the expected `admin.*` lines with `adminId` and `targetUserId`. It contained none of the passwords used, no bcrypt hash, no token, no JWT secret and no key path.
+
+**Browser, 26/26 checks passed (headless Edge):**
+- **Admin view:** the admin sees "Users" in the navigation. The table lists every user with a created date. Controls on the admin's own row are disabled.
+- **Filters:** the role and status filters and the pager work.
+- **Creating users:** a duplicate shows the API's 409 message; a valid user is created.
+- **Role dropdown:** a change saves.
+- **Live effect in a second browser:**
+  - a viewer promoted to operator gets the "Run command" item on tab focus, without logging in again;
+  - after deactivation, the same session goes back to the login page.
+- **Modals:** Reset password rejects mismatched entries, then succeeds. The user menu shows "Change password" and "Log out". A wrong current password shows the API message and keeps the user signed in. Escape closes the modal.
+- **Viewer:** no Users item, and /users redirects. Changing their own password works, and the new password logs in.
+
 ### Frontend limitations
-- There is no user-management page; the spec does not ask for one. Create operators and viewers with `POST /api/users` (see README).
 - The JWT is readable by any script on the page, as with any token stored in browser storage. An httpOnly-cookie session would need changes to the API's auth design.
 - No frontend unit tests. The panel was verified by the browser run above, which is a one-off script and not part of `npm test`.
