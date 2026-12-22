@@ -55,6 +55,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [logout]);
 
+  // The API reads the role from the database on every request, so an admin's change
+  // applies at once. Mirror it for the navigation: ask /api/auth/me on sign-in and
+  // whenever the tab regains focus (a deactivated user gets a 401 and is logged out).
+  const token = session?.token;
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    const refresh = () => {
+      Api.me()
+        .then(({ user }) => {
+          if (cancelled) return;
+          setSession((current) =>
+            current && current.token === token && (current.role !== user.role || current.username !== user.username)
+              ? { ...current, role: user.role, username: user.username }
+              : current
+          );
+        })
+        .catch(() => undefined); // 401 is handled by the unauthorized handler
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [token]);
+
   // Log out when the token expires, even without a request.
   useEffect(() => {
     if (!session) return;

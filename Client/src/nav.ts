@@ -15,6 +15,7 @@ export const NAV: NavItem[] = [
   { to: "/history", label: "History", roles: ["viewer", "operator", "admin"] },
   { to: "/docker", label: "Docker", roles: ["viewer", "operator", "admin"] },
   { to: "/servers", label: "Servers", roles: ["admin"] },
+  { to: "/users", label: "Users", roles: ["admin"] },
 ];
 
 export function navFor(role: Role): NavItem[] {

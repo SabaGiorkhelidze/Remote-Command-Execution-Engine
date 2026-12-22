@@ -5,11 +5,29 @@ import type {
   ExecuteResult,
   HistoryFilters,
   HistoryPage,
+  Identity,
   PublicServer,
+  PublicUser,
+  Role,
   ServerOption,
   StartContainerInput,
+  UserFilters,
   UserOption,
+  UserPage,
 } from "./types";
+
+export interface NewUserInput {
+  username: string;
+  email?: string | null;
+  password: string;
+  role: Role;
+}
+
+export interface UserPatch {
+  email?: string | null;
+  role?: Role;
+  isActive?: boolean;
+}
 
 export interface ServerInput {
   name: string;
@@ -31,6 +49,9 @@ function query(params: Record<string, string | number | boolean | undefined>): s
 export const Api = {
   login: (username: string, password: string) =>
     api<{ token: string }>("/api/auth/login", { method: "POST", body: { username, password }, auth: false }),
+  me: () => api<{ user: Identity }>("/api/auth/me"),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api<{ ok: true }>("/api/auth/change-password", { method: "POST", body: { currentPassword, newPassword } }),
 
   // commands
   execute: (serverId: number, command: string) =>
@@ -50,6 +71,14 @@ export const Api = {
   updateServer: (id: number, input: Partial<ServerInput>) =>
     api<{ server: PublicServer }>(`/api/servers/${id}`, { method: "PATCH", body: input }),
   deactivateServer: (id: number) => api<{ server: PublicServer }>(`/api/servers/${id}`, { method: "DELETE" }),
+
+  // users (admin)
+  users: (filters: UserFilters) => api<UserPage>(`/api/users?${query({ ...filters })}`),
+  createUser: (input: NewUserInput) => api<{ user: PublicUser }>("/api/users", { method: "POST", body: input }),
+  updateUser: (id: number, patch: UserPatch) =>
+    api<{ user: PublicUser }>(`/api/users/${id}`, { method: "PATCH", body: patch }),
+  resetPassword: (id: number, newPassword: string) =>
+    api<{ user: PublicUser }>(`/api/users/${id}/reset-password`, { method: "POST", body: { newPassword } }),
 
   // docker
   containers: () => api<{ success: boolean; listOfContainers: ContainerSummary[] }>("/api/docker/get-containers"),

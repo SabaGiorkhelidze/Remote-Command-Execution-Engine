@@ -9,6 +9,7 @@ import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RunCommandPage } from "./pages/RunCommandPage";
 import { ServersPage } from "./pages/ServersPage";
+import { UsersPage } from "./pages/UsersPage";
 
 /** Client-side convenience only; the API returns 403 regardless. */
 function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
@@ -31,6 +32,7 @@ function AppRoutes() {
         <Route path="history" element={<HistoryPage />} />
         <Route path="docker" element={<DockerPage />} />
         <Route path="servers" element={<RequireRole roles={["admin"]}><ServersPage /></RequireRole>} />
+        <Route path="users" element={<RequireRole roles={["admin"]}><UsersPage /></RequireRole>} />
       </Route>
       <Route path="*" element={<Navigate to={home} replace />} />
     </Routes>

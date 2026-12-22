@@ -18,6 +18,38 @@ export interface UserOption {
   username: string;
 }
 
+/** As returned by the admin-only /api/users (never contains passwordHash). */
+export interface PublicUser {
+  id: number;
+  username: string;
+  email: string | null;
+  role: Role;
+  isActive: boolean;
+  /** ISO-8601, UTC */
+  createdAt: string;
+}
+
+export interface UserPage {
+  users: PublicUser[];
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface UserFilters {
+  page: number;
+  limit: number;
+  role?: Role;
+  isActive?: boolean;
+}
+
+/** GET /api/auth/me: the identity the API currently sees (role from the database). */
+export interface Identity {
+  id: number;
+  username: string;
+  role: Role;
+}
+
 /** Body of POST /api/ssh/execute-command, for 200 and for 500 (command ran or could not run). */
 export interface ExecuteResult {
   success: boolean;
