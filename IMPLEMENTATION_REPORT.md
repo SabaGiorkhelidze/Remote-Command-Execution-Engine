@@ -19,6 +19,7 @@ There is one commit per numbered section of the spec. All are on `main`, on top 
 | 11 Report | `078709c` docs: implementation report |
 | 12 Web panel | `d81e526` feat(api): CORS and read-only lookups for the web panel · `c452d23` feat(client): React + Vite web panel · `267e005` docs: README, frontend section and screenshots |
 | 13 User management | `3fb0c8d` feat(users): admin user management, deactivation and DB-backed auth · `0f84e67` feat(client): Users page and change-password menu · plus the commit that updates this report and the README |
+| Panel redesign | `82ededd` feat(client): Signal redesign of the web panel · plus the commit that updates this section and the screenshots |
 
 ---
 
@@ -528,47 +529,50 @@ The same run also checked these points end to end. All passed:
 
 ## 7. Frontend (web panel, `Client/`)
 
-React 19 + TypeScript + Vite 8, react-router 7, plain CSS and `fetch` (no UI library). The API base URL comes from `VITE_API_URL`. How to run it is in the root [README](README.md).
+React 19 + TypeScript + Vite 8, react-router 7, plain CSS and `fetch` (no UI library). The API base URL comes from `VITE_API_URL`. The look is the "Signal" layout with a dark "Graphite" palette and an amber accent. The fonts (Space Grotesk, JetBrains Mono) are bundled with `@fontsource`, so the panel makes no third-party requests. How to run it is in the root [README](README.md).
 
 ### Auth and cross-cutting behaviour
 - **Login** calls `POST /api/auth/login`. The token is kept in memory (`api/client.ts`) and mirrored in **sessionStorage** (never localStorage), so it is gone when the tab closes. It is sent as `Authorization: Bearer <token>` on every call.
 - **Any 401** from the API logs the user out and returns to the login page with a "session expired" notice. A timer also logs out at the token's `exp`.
-- **The header** shows the username and a role badge. They open a **user menu** with "Change password" (a modal, for every role) and "Log out". Username and role are first read from the JWT payload, for display only. The panel then asks `GET /api/auth/me` on sign-in and whenever the tab regains focus, so the navigation follows a role change made by an admin, and a deactivated user (401) is sent back to the login page. The API verifies every request.
-- **Navigation** is filtered by role (`nav.ts`), and role-only routes redirect. This is only a convenience: the API's 403 is the real enforcement.
-- **Errors** for 400, 403, 404, 409, 429 and 500, and network failures, are turned into readable messages (`describeError`).
+- **Navigation** is an icon rail on the left; each icon shows its label on hover and keyboard focus. The rail ends with an **account button** (the user's initial). It opens a menu with the username and role, "Change password" (a modal, for every role) and "Log out". Username and role are first read from the JWT payload, for display only. The panel then asks `GET /api/auth/me` on sign-in and whenever the tab regains focus, so the navigation follows a role change made by an admin, and a deactivated user (401) is sent back to the login page. The API verifies every request.
+- **The rail** is filtered by role (`nav.ts`), and role-only routes redirect. This is only a convenience: the API's 403 is the real enforcement.
+- **Errors** for 400, 403, 404, 409, 429 and 500, and network failures, are turned into readable messages (`describeError`). Errors stay on the page; successful actions show a short toast. Deactivations and promotion to admin ask for confirmation in a dialog.
 
 ### Pages and the API endpoints they use
 
 | Page | Roles | Endpoints |
 |---|---|---|
 | Login | public | `POST /api/auth/login` |
-| Run command | operator, admin | `GET /api/servers/active` (picker), `GET /api/ssh/allowed-commands` (operator hint), `POST /api/ssh/execute-command` |
+| Run command | operator, admin | `GET /api/servers/active` (operator) or `GET /api/servers` (admin, so inactive servers are shown, disabled), `GET /api/ssh/allowed-commands` (operator hint), `POST /api/ssh/execute-command`, `GET /api/getCommandHistory` (recent runs, and the last run of each server with `serverId`, `limit=1`) |
 | History | all | `GET /api/getCommandHistory` (`page`, `limit`, `serverId`, `userId`, `success`, `from`, `to`), `GET /api/users/options`, `GET /api/servers/active` (operator/viewer) or `GET /api/servers` (admin, so inactive servers are included) |
 | Docker | all (logs and start form: operator, admin) | `GET /api/docker/get-containers`, `GET /api/docker/get-container/:id`, `GET /api/docker/containers/:id/logs?tail=N`, `POST /api/docker/start-container` |
 | Servers | admin | `GET /api/servers`, `POST /api/servers`, `PATCH /api/servers/:id` (edit, reactivate), `DELETE /api/servers/:id` (deactivate) |
 | Users | admin | `GET /api/users` (`page`, `limit`, `role`, `isActive`), `POST /api/users`, `PATCH /api/users/:id` (role, isActive), `POST /api/users/:id/reset-password` |
-| Change password (user menu) | all | `POST /api/auth/change-password`; `GET /api/auth/me` on sign-in and tab focus |
+| Change password (account menu) | all | `POST /api/auth/change-password`; `GET /api/auth/me` on sign-in and tab focus |
 
 What each page shows:
-- **Run command:** stdout, stderr or error text in monospace blocks, plus the success/failed badge, exit code, `durationMs` and a "truncated" badge. A 500 that carries a result (non-zero exit, timeout, connection error) is shown as a failed result, not as a generic error.
-- **History:** times are converted from UTC to the browser's time zone, which is named in the subtitle. The `datetime-local` filters are interpreted as local time and sent as ISO UTC. Clicking a row expands the full output.
-- **Users:** a table with username, email, role, status and created date (local time), role and status filters, and pagination. "New user" opens a form (username, email, password, role). Each row has a role dropdown that saves on change, an Activate/Deactivate button with a confirmation dialog, and "Reset password", which opens a modal with a repeat field. On the admin's own row, the role dropdown and the Deactivate button are disabled. API error messages, such as "User 'x' already exists", are shown as returned.
-- **Servers:** `keyRef` is write-only. It is required when adding a server; when editing, the field starts empty ("unchanged") and is only sent if a new path is typed. It is never shown, and the API never returns it.
+- **Run command:** a terminal-style prompt (`user@server $`) with a server switcher. The result shows exit code, `durationMs`, time, and a "truncated" mark; stderr is shown in red under stdout. A 500 that carries a result (non-zero exit, timeout, connection error) is shown as a failed result. A refused request (403, 400…) is shown as "not run" with the API's message. "Quick" chips fill the prompt without running. Arrow up/down recall the commands run in this tab (kept in memory only). Next to it: the 7 most recent runs (a click fills the prompt again) and a card per server with its last run. Operators can open the allow-list patterns.
+- **History:** a filter bar (server, user, result, from/to) and a table; the selected run's full output, server, user, local and UTC start time and duration are shown in a side panel. Rows can be selected with the mouse or the arrow keys. Times are converted from UTC to the browser's time zone, which is named in the subtitle. The `datetime-local` filters are interpreted as local time and sent as ISO UTC.
+- **Docker:** the container list scrolls after about six rows, so the log viewer stays near the top. Long image digests are shortened (full value in the tooltip). The log viewer uses 14 px monospace text; Docker's timestamps are shown as local time with milliseconds. Tools: filter with highlight and a match count, line count (50 to 10 000), wrap, follow, full screen (Esc to leave), and "Load earlier lines". Follow re-requests the logs every 3 s while the tab is visible; the endpoint returns a snapshot, not a stream. Viewers see the container list and details but not the logs, as the API enforces.
+- **Users:** role and status filters, and a table with username, email, role, status, created date (local time) and actions, with pagination. "New user" opens a side panel (username, email, password, role cards). A duplicate username (409) is shown under the username field. Each row has a role dropdown that saves on change (promotion to admin asks first), a Deactivate/Reactivate button with a confirmation dialog, and "Reset password", which opens a modal with a repeat field. On the admin's own row, the role dropdown and the Deactivate button are disabled.
+- **Servers:** a card per server and a side panel to add or edit one. `keyRef` is write-only. It is required when adding a server; when editing, the field starts empty ("unchanged") and is only sent if a new path is typed. It is never shown, and the API never returns it.
 
 ### Screenshots
 
-The screenshots are in `docs/screenshots/` and were taken with headless Microsoft Edge (Playwright) against the real stack described in §5: a local throwaway Postgres container and an OpenSSH container. The demo data (users `nino.operator` / `giorgi.viewer`, servers `lab-ssh-01/02`, an inactive `legacy-box`) was created through the API for the screenshots.
+The screenshots are in `docs/screenshots/` and were taken with headless Microsoft Edge (Playwright) against the real stack described in §5: a local throwaway Postgres container and an OpenSSH container. The demo data (users `nino.operator` / `giorgi.viewer`, servers `lab-ssh-01/02`, an inactive `legacy-box`) was created through the API. The passwords typed into the forms are placeholders.
 
 | | |
 |---|---|
-| ![Run command (operator)](docs/screenshots/run-command.png) | ![History, failed filter, expanded row](docs/screenshots/history.png) |
-| **Run command** as an operator: allow-list hint, `df -h` result with exit code and duration | **History** as admin, filtered to failed runs, one row expanded; local time zone shown |
-| ![Docker details and logs](docs/screenshots/docker-logs.png) | ![Servers, edit form](docs/screenshots/servers.png) |
-| **Docker** container details and logs viewer. Cropped to these two panels, because the container list on the demo machine also showed unrelated containers. | **Servers** (admin) with the edit form open: the key path field is empty ("unchanged"); one inactive server |
+| ![Sign in](docs/screenshots/login.png) | ![Run command (operator)](docs/screenshots/run-command.png) |
+| **Sign in** | **Run command** as an operator: `df -h` result with exit code and duration, the allow-list opened, recent runs and server cards. Operators do not see the SSH user and port. |
+| ![History, failed filter, account menu](docs/screenshots/history.png) | ![Servers, edit panel](docs/screenshots/servers.png) |
+| **History** as admin, filtered to failed runs, with stderr in the side panel and the account menu open | **Servers** (admin) with the edit panel open: the key path field is empty ("unchanged"); one inactive server |
 | ![Users page](docs/screenshots/users.png) | ![Change password modal](docs/screenshots/change-password.png) |
-| **Users** (section 13), right after a password reset. The admin's own row has its role dropdown and Deactivate button disabled. Users 1–4 were created before the upgrade, so their "Created" time is the upgrade time. | **Change password** from the user menu, after a wrong current password (400, still signed in) |
+| **Users**, "New user" with a duplicate username: the API's 409 message is shown under the field. The admin's own row has its role dropdown and Deactivate button disabled. Users 1–4 were created before the section-13 upgrade, so their "Created" time is the upgrade time. | **Change password** from the account menu, after a wrong current password (400, still signed in) |
 
-The first four screenshots were taken before section 13, so their header still shows a separate Log out button instead of the user menu. The section-13 screenshots used only a Postgres container; no SSH target was needed.
+![Docker log viewer](docs/screenshots/docker-logs.png)
+
+**Docker** log viewer, filtered to "ssh". Only the log panel is shown, because the container list on the demo machine also lists unrelated containers.
 
 ### Browser verification
 
@@ -622,6 +626,27 @@ The API's console log had the expected `admin.*` lines with `adminId` and `targe
 - **Modals:** Reset password rejects mismatched entries, then succeeds. The user menu shows "Change password" and "Log out". A wrong current password shows the API message and keeps the user signed in. Escape closes the modal.
 - **Viewer:** no Users item, and /users redirects. Changing their own password works, and the new password logs in.
 
+### Redesign verification
+
+After the redesign, a scripted headless-Edge run against the same API, Postgres and SSH containers checked behaviour, not only looks. **All 40 checks passed:**
+- **Operator:**
+  - lands on Run command; the rail shows Run command, History, Docker; the allow-list is offered; the server cards do not show the SSH user;
+  - a quick chip fills the prompt; `uptime` runs (exit 0); `rm -rf /tmp/x` is shown as not run with the API's "Not allowed" message;
+  - arrow up recalls the last two commands.
+- **Docker log tools (operator):** the filter narrows the lines, highlights matches and shows a match count; wrap toggles; follow is on for a running container and polls the logs endpoint (at least 2 requests in 6.5 s), and turning it off stops the requests; full screen opens and Esc closes it; "Last 50" shows at most 50 lines.
+- **Viewer:** lands on History; /run redirects; Docker shows the "operators and admins" note and no Start button; the Failed filter shows only failures; "Clear filters" appears; arrow down selects the next run.
+- **Admin:**
+  - Deactivate asks first, and Cancel keeps the user active;
+  - a duplicate username shows the 409 message on the field;
+  - promoting to admin asks first, and Cancel keeps the old role;
+  - Reset password with two different entries cannot be submitted; Esc closes the modal;
+  - a wrong current password is shown on the field;
+  - deactivating a server asks first; "Add server" requires the key path.
+- **Console:** no errors in any of the three sessions (the expected 400/403/409 responses excluded).
+
+The first run had 39 passes and 1 failure: the test pressed the arrow key while the table was still reloading after "Clear filters". The check passed when run alone, and the full run passed 40/40 after the test waited for the reload. While taking the screenshots, the same script confirmed that "Log out" leaves sessionStorage and localStorage empty.
+
 ### Frontend limitations
 - The JWT is readable by any script on the page, as with any token stored in browser storage. An httpOnly-cookie session would need changes to the API's auth design.
+- Log "follow" polls every 3 s (a new request each time) because the logs endpoint returns a snapshot; a streaming endpoint would be needed for live tailing.
 - No frontend unit tests. The panel was verified by the browser run above, which is a one-off script and not part of `npm test`.
