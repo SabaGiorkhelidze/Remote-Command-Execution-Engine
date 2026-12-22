@@ -86,6 +86,9 @@ describe("RBAC: permission matrix", () => {
     ["GET servers", "get", "/api/servers", undefined, { viewer: 403, operator: 403, admin: 200 }],
     ["POST servers", "post", "/api/servers", { name: "n", host: "h", sshUser: "u", keyRef: "/k" }, { viewer: 403, operator: 403, admin: 201 }],
     ["GET users", "get", "/api/users", undefined, { viewer: 403, operator: 403, admin: 200 }],
+    ["GET active servers (picker)", "get", "/api/servers/active", undefined, { viewer: 200, operator: 200, admin: 200 }],
+    ["GET user options (picker)", "get", "/api/users/options", undefined, { viewer: 200, operator: 200, admin: 200 }],
+    ["GET allowed commands", "get", "/api/ssh/allowed-commands", undefined, { viewer: 403, operator: 200, admin: 200 }],
     ["POST users", "post", "/api/users", { username: "new", password: "pw", role: "viewer" }, { viewer: 403, operator: 403, admin: 201 }],
   ];
 

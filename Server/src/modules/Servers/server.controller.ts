@@ -29,6 +29,14 @@ export class ServerController {
     }
   };
 
+  activeOptions = async (_request: Request, response: Response): Promise<void> => {
+    try {
+      response.status(200).json({ servers: await this.serverService.listActiveOptions() });
+    } catch {
+      response.status(500).json({ error: "Failed to list servers" });
+    }
+  };
+
   create = async (request: Request, response: Response): Promise<void> => {
     const { name, host, port, sshUser, keyRef } = request.body ?? {};
     if (!isNonEmptyString(name) || !isNonEmptyString(host) || !isNonEmptyString(sshUser) || !isNonEmptyString(keyRef)) {

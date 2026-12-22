@@ -1,9 +1,15 @@
 import { Request, Response } from 'express';
 import { ICommandService } from '../../Interfaces/ICommandService';
 import { AuditLogError, NotFoundError } from '../../utils/errors';
+import { allowedCommands } from '../../config/allowedCommands';
 
 export class CommandController {
   constructor(private commandService: ICommandService) {}
+
+  /** The operator allow-list, as regex sources (used by the web panel as a hint). */
+  allowedCommands = (_req: Request, res: Response): void => {
+    res.status(200).json({ patterns: allowedCommands.map((pattern) => pattern.source) });
+  };
 
   runCommand = async (req: Request, res: Response): Promise<void> => {
     const { serverId, command } = req.body ?? {};
@@ -23,14 +29,14 @@ export class CommandController {
 
     try {
       const result = await this.commandService.executeRemoteCommand(req.user, serverId, command);
-      const { stdout, stderr, exitCode, durationMs, error } = result;
+      const { stdout, stderr, exitCode, durationMs, truncated, error } = result;
 
       if (exitCode === 0) {
-        res.status(200).json({ success: true, stdout, exitCode, durationMs });
+        res.status(200).json({ success: true, stdout, exitCode, durationMs, truncated });
       } else if (error) {
-        res.status(500).json({ success: false, error, exitCode, durationMs });
+        res.status(500).json({ success: false, error, exitCode, durationMs, truncated });
       } else {
-        res.status(500).json({ success: false, stderr, exitCode, durationMs });
+        res.status(500).json({ success: false, stderr, exitCode, durationMs, truncated });
       }
     } catch (error) {
       if (error instanceof NotFoundError) {

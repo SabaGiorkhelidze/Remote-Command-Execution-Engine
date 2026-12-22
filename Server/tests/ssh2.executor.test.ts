@@ -106,7 +106,7 @@ describe("timeout (COMMAND_TIMEOUT_MS)", () => {
       .send({ serverId: t.server.id, command: "sleep 999" });
 
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ success: false, error: "timeout after 60ms", exitCode: null, durationMs: expect.any(Number) });
+    expect(res.body).toEqual({ success: false, error: "timeout after 60ms", exitCode: null, durationMs: expect.any(Number), truncated: false });
     expect(res.body.durationMs).toBeGreaterThanOrEqual(50);
     expect(t.recording.records).toEqual([
       expect.objectContaining({ success: false, exitCode: null, output: "timeout after 60ms", command: "sleep 999" }),
@@ -180,6 +180,7 @@ describe("truncation (MAX_OUTPUT_BYTES)", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.stdout).toBe("x".repeat(16));
+    expect(res.body.truncated).toBe(true);
     expect(t.recording.records[0]).toMatchObject({ truncated: true, output: "x".repeat(16), success: true });
   });
 });

@@ -115,7 +115,7 @@ describe("I3: stored output is stdout on success, stderr / error text on failure
     const res = await execute(t.app, t.token("admin"), { serverId: t.server.id, command: "df" });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, stdout: "Filesystem 1K-blocks\n", exitCode: 0, durationMs: expect.any(Number) });
+    expect(res.body).toEqual({ success: true, stdout: "Filesystem 1K-blocks\n", exitCode: 0, durationMs: expect.any(Number), truncated: false });
     expect(t.recording.records[0]).toMatchObject({ output: "Filesystem 1K-blocks\n", success: true, exitCode: 0 });
   });
 
@@ -127,7 +127,7 @@ describe("I3: stored output is stdout on success, stderr / error text on failure
     const res = await execute(t.app, t.token("admin"), { serverId: t.server.id, command: "ls x" });
 
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ success: false, stderr: "ls: cannot access 'x'\n", exitCode: 2, durationMs: expect.any(Number) });
+    expect(res.body).toEqual({ success: false, stderr: "ls: cannot access 'x'\n", exitCode: 2, durationMs: expect.any(Number), truncated: false });
     expect(t.recording.records[0]).toMatchObject({ output: "ls: cannot access 'x'\n", success: false, exitCode: 2 });
   });
 

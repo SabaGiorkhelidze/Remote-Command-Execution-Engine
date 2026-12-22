@@ -8,6 +8,13 @@ export interface PublicServer {
   isActive: boolean;
 }
 
+/** Minimal view for pickers (run page, history filter). */
+export interface ServerOption {
+  id: number;
+  name: string;
+  host: string;
+}
+
 /** Internal only: what the command service needs to open an SSH session. Never serialize. */
 export interface ExecutionTarget {
   id: number;
@@ -30,6 +37,8 @@ export type UpdateServerInput = Partial<CreateServerInput> & { isActive?: boolea
 
 export interface IServerService {
   list(): Promise<PublicServer[]>;
+  /** Active servers only, as { id, name, host }. */
+  listActiveOptions(): Promise<ServerOption[]>;
   /** Throws ConflictError when the name is taken. */
   create(input: CreateServerInput): Promise<PublicServer>;
   /** Throws NotFoundError / ConflictError. */

@@ -13,6 +13,7 @@ import { createCommandRouter } from './modules/Command/command.route';
 import { createHistoryRouter } from './modules/History/history.route';
 import { createGitRouter } from './modules/git/git.route';
 import { createDockerRouter } from './modules/docker/docker.route';
+import { createCorsMiddleware, DEV_CLIENT_ORIGIN } from './config/cors';
 
 export interface AppControllers {
   authController: AuthController;
@@ -24,10 +25,16 @@ export interface AppControllers {
   dockerController: DockerController;
 }
 
+export interface AppOptions {
+  /** Browser origins allowed by CORS (see config/cors.ts). */
+  corsOrigins?: string[];
+}
+
 /** Builds the Express app from already-wired controllers (see container.ts; tests inject mocks). */
-export function createApp(controllers: AppControllers): Express {
+export function createApp(controllers: AppControllers, options: AppOptions = {}): Express {
   const app = express();
 
+  app.use(createCorsMiddleware(options.corsOrigins ?? [DEV_CLIENT_ORIGIN]));
   app.use(express.json());
 
   app.use('/api/auth', createAuthRouter(controllers.authController));

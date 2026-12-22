@@ -24,6 +24,14 @@ export class UserController {
     }
   };
 
+  options = async (_request: Request, response: Response): Promise<void> => {
+    try {
+      response.status(200).json({ users: await this.userService.listUserOptions() });
+    } catch {
+      response.status(500).json({ error: "Failed to list users" });
+    }
+  };
+
   create = async (request: Request, response: Response): Promise<void> => {
     const { username, password, role, email } = request.body ?? {};
     if (typeof username !== "string" || !username.trim() || typeof password !== "string" || !password) {

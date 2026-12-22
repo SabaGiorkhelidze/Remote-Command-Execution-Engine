@@ -5,6 +5,7 @@ import {
   ExecutionTarget,
   IServerService,
   PublicServer,
+  ServerOption,
   UpdateServerInput,
 } from "../../Interfaces/IServerService";
 import { ConflictError, NotFoundError } from "../../utils/errors";
@@ -27,6 +28,11 @@ export class ServerService implements IServerService {
   async list(): Promise<PublicServer[]> {
     const servers = await this.repo.find({ order: { id: "ASC" } });
     return servers.map(toPublicServer);
+  }
+
+  async listActiveOptions(): Promise<ServerOption[]> {
+    const servers = await this.repo.find({ where: { isActive: true }, order: { name: "ASC" } });
+    return servers.map((s) => ({ id: s.id, name: s.name, host: s.host }));
   }
 
   async create(input: CreateServerInput): Promise<PublicServer> {

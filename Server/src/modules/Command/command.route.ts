@@ -16,5 +16,6 @@ export function createCommandRouter(commandController: CommandController): Route
     requireCommandPermission,
     commandController.runCommand
   );
+  router.get('/allowed-commands', authMiddleware, requireRole('operator', 'admin'), commandController.allowedCommands);
   return router;
 }

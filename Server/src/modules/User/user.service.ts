@@ -54,6 +54,11 @@ export class UserService implements IUserService {
     return users.map(toPublicUser);
   }
 
+  async listUserOptions(): Promise<{ id: number; username: string }[]> {
+    const users = await this.repo.find({ order: { username: "ASC" } });
+    return users.map((u) => ({ id: u.id, username: u.username }));
+  }
+
   async updateUser(id: number, input: UpdateUserInput): Promise<PublicUser> {
     const user = await this.repo.findOne({ where: { id } });
     if (!user) throw new NotFoundError(`User ${id} not found`);

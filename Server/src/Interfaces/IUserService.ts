@@ -27,6 +27,8 @@ export interface IUserService {
   findByUsername(username: string): Promise<PublicUser | null>;
   createUser(input: CreateUserInput): Promise<PublicUser>;
   listUsers(): Promise<PublicUser[]>;
+  /** { id, username } of every user, for pickers (history filter). */
+  listUserOptions(): Promise<{ id: number; username: string }[]>;
   /** Throws NotFoundError when the user does not exist. */
   updateUser(id: number, input: UpdateUserInput): Promise<PublicUser>;
 }
