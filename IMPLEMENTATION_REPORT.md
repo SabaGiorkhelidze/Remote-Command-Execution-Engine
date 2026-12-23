@@ -6,20 +6,20 @@ There is one commit per numbered section of the spec. All are on `main`, on top 
 
 | Section | Commit |
 |---|---|
-| 1 Authentication | `17038c7` feat(auth): verify JWTs, add login, bcrypt password hashes |
-| 2 Roles (RBAC) | `ec2d649` feat(rbac): roles, requireRole middleware, operator allow-list |
-| 3 Server registry | `111afdf` feat(servers): server registry with admin CRUD; execute takes serverId |
-| 4 Log table | `49c644e` feat(log): CommandExecutionLog schema with user/server FKs, UTC startedAt |
-| 5 CommandService refactor | `ee9df40` refactor(command): ExecutionResult, ISshExecutor/Ssh2Executor, new responses |
-| 6 Reliability | `761dacc` feat(reliability): fail-closed audit log, timeout, output cap, always end() |
-| 7 History endpoint | `9743c39` feat(history): newest-first pagination, filters, joined user/server |
-| 8 Security hygiene | `aa131e8` chore(security): env-based DB credentials, rate limits, auth rejection logs |
-| 9 Docker logs (UC6) | `0881fba` feat(docker): GET /api/docker/containers/:id/logs?tail=100 (UC6) |
-| 10 Tests | `bcca0ee` test: Jest + ts-jest + supertest suite named after the model |
-| 11 Report | `078709c` docs: implementation report |
-| 12 Web panel | `d81e526` feat(api): CORS and read-only lookups for the web panel · `c452d23` feat(client): React + Vite web panel · `267e005` docs: README, frontend section and screenshots |
-| 13 User management | `3fb0c8d` feat(users): admin user management, deactivation and DB-backed auth · `0f84e67` feat(client): Users page and change-password menu · plus the commit that updates this report and the README |
-| Panel redesign | `82ededd` feat(client): Signal redesign of the web panel · plus the commit that updates this section and the screenshots |
+| 1 Authentication | `0f4ca1c` feat(auth): verify JWTs, add login, bcrypt password hashes |
+| 2 Roles (RBAC) | `3ed3f4a` feat(rbac): roles, requireRole middleware, operator allow-list |
+| 3 Server registry | `8272b3f` feat(servers): server registry with admin CRUD; execute takes serverId |
+| 4 Log table | `0986e67` feat(log): CommandExecutionLog schema with user/server FKs, UTC startedAt |
+| 5 CommandService refactor | `f2c4b0a` refactor(command): ExecutionResult, ISshExecutor/Ssh2Executor, new responses |
+| 6 Reliability | `cb6e8dc` feat(reliability): fail-closed audit log, timeout, output cap, always end() |
+| 7 History endpoint | `8cea7c0` feat(history): newest-first pagination, filters, joined user/server |
+| 8 Security hygiene | `f810b4f` chore(security): env-based DB credentials, rate limits, auth rejection logs |
+| 9 Docker logs (UC6) | `efc83e5` feat(docker): GET /api/docker/containers/:id/logs?tail=100 (UC6) |
+| 10 Tests | `69ad9bf` test: Jest + ts-jest + supertest suite named after the model |
+| 11 Report | `4947c89` docs: implementation report |
+| 12 Web panel | `621480f` feat(api): CORS and read-only lookups for the web panel · `61bfa3f` feat(client): React + Vite web panel · `631868c` docs: README, frontend section and screenshots |
+| 13 User management | `d0d248a` feat(users): admin user management, deactivation and DB-backed auth · `19eab49` feat(client): Users page and change-password menu · `02f87b7` docs: user management in README and report, Users page screenshots |
+| Panel redesign | `6eaa3df` feat(client): Signal redesign of the web panel · `57194fa` docs: redesigned panel in the report, new screenshots |
 
 ---
 
@@ -151,7 +151,7 @@ Foreign keys: `userId → User(id)`, `serverId → Server(id)`, both `ON DELETE 
 
 **Migration note:** the project still uses `synchronize: true`; no TypeORM migration was added. Against an existing dev database, TypeORM will alter `Command_Execution_LOGS`: it drops the old `host`, `timestamp` and `userID` columns together with their data, and adds the new ones. If the old table already contains rows, adding the NOT NULL `userId`/`serverId` columns **fails**. In dev, run `DROP TABLE "Command_Execution_LOGS";` (or truncate it) before starting. The same applies to an old `User` table that has a `password` column and existing rows. In production, use migrations instead of `synchronize`.
 
-**Section 13 upgrade (verified).** Adding `isActive` and `createdAt` is safe on an existing `User` table with rows: both columns have defaults. This was checked against a real PostgreSQL 16. The previous commit (`267e005`) created the schema and four users, then the new code started on the same database. `synchronize` added both columns; existing rows got `isActive = true` and `createdAt` = the time of the upgrade (their real creation time is unknown). A token issued by the old version kept working.
+**Section 13 upgrade (verified).** Adding `isActive` and `createdAt` is safe on an existing `User` table with rows: both columns have defaults. This was checked against a real PostgreSQL 16. The previous commit (`631868c`) created the schema and four users, then the new code started on the same database. `synchronize` added both columns; existing rows got `isActive = true` and `createdAt` = the time of the upgrade (their real creation time is unknown). A token issued by the old version kept working.
 
 ---
 
